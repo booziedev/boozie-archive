@@ -521,7 +521,7 @@ object Playback {
         val raw = Prefs.queueJson ?: return
         val saved = runCatching { Core.json.decodeFromString<SavedQueue>(raw) }.getOrNull() ?: return
         if (saved.tracks.isEmpty()) return
+        // Not prepared: nothing streams until play is pressed (toggle prepares).
         c.setMediaItems(saved.tracks.map(MediaItems::build), saved.index.coerceIn(0, saved.tracks.lastIndex), saved.positionMs)
-        c.prepare()
     }
 }

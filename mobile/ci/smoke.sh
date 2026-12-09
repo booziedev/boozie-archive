@@ -36,7 +36,7 @@ echo "App is running."
 for f in "$OUT"/*.png; do
   name=$(basename "$f" .png)
   convert "$f" -resize 360x -quality 70 "$OUT/$name.jpg" 2>/dev/null || continue
-  echo "SHOT-BEGIN $name"; base64 -w0 "$OUT/$name.jpg"; echo; echo "SHOT-END $name"
+  echo "SHOT-BEGIN $name"; base64 -w 3000 "$OUT/$name.jpg"; echo "SHOT-END $name"
 done
 echo "--- app log (warnings and errors) ---"
 grep " $PID " "$OUT/logcat.txt" | grep -E " [WEF] " | grep -v "OpenGLRenderer\|EGL_emulation\|HWUI" | tail -40
