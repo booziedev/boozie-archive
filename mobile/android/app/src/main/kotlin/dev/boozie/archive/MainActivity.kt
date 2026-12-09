@@ -1,0 +1,242 @@
+package dev.boozie.archive
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import dev.boozie.archive.data.Session
+import dev.boozie.archive.data.Social
+import dev.boozie.archive.playback.Playback
+import dev.boozie.archive.ui.LocalNav
+import dev.boozie.archive.ui.Navigator
+import dev.boozie.archive.ui.Routes
+import dev.boozie.archive.ui.components.Sheets
+import dev.boozie.archive.ui.components.SheetsHost
+import dev.boozie.archive.ui.player.MiniPlayer
+import dev.boozie.archive.ui.player.NowPlayingScreen
+import dev.boozie.archive.ui.screens.AlbumScreen
+import dev.boozie.archive.ui.screens.AlbumsScreen
+import dev.boozie.archive.ui.screens.ArtistScreen
+import dev.boozie.archive.ui.screens.ArtistsScreen
+import dev.boozie.archive.ui.screens.FriendsScreen
+import dev.boozie.archive.ui.screens.GateScreen
+import dev.boozie.archive.ui.screens.HomeScreen
+import dev.boozie.archive.ui.screens.LibraryScreen
+import dev.boozie.archive.ui.screens.LoginScreen
+import dev.boozie.archive.ui.screens.MessagesScreen
+import dev.boozie.archive.ui.screens.PlaylistScreen
+import dev.boozie.archive.ui.screens.ProfileScreen
+import dev.boozie.archive.ui.screens.RadioScreen
+import dev.boozie.archive.ui.screens.RecapScreen
+import dev.boozie.archive.ui.screens.SearchScreen
+import dev.boozie.archive.ui.screens.SettingsScreen
+import dev.boozie.archive.ui.screens.SplashScreen
+import dev.boozie.archive.ui.screens.ThreadScreen
+import dev.boozie.archive.ui.theme.BoozieTheme
+import dev.boozie.archive.ui.theme.Ink
+import dev.boozie.archive.ui.theme.LocalAccent
+import dev.boozie.archive.ui.theme.VaultBackground
+import dev.boozie.archive.ui.theme.Zinc
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        // The playback notification needs this on Android 13+.
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+
+        Playback.connect(this)
+        lifecycleScope.launch { if (Session.state.value is Session.State.Loading) Session.restore() }
+
+        setContent { BoozieTheme { App() } }
+    }
+}
+
+@Composable
+private fun App() {
+    val state by Session.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    VaultBackground {
+        when (val s = state) {
+            Session.State.Loading -> SplashScreen()
+            Session.State.SignedOut -> LoginScreen()
+            is Session.State.Maintenance -> GateScreen(
+                "Closed for maintenance", s.message.ifBlank { "The archive will be back shortly." }, true,
+                onRetry = { scope.launch { Session.restore() } }, onSignOut = { scope.launch { Session.signOut() } },
+            )
+            is Session.State.TimedOut -> GateScreen(
+                "You're timed out", "An admin has paused your account for a while. Try again later.", false,
+                onRetry = { scope.launch { Session.restore() } }, onSignOut = { scope.launch { Session.signOut() } },
+            )
+            is Session.State.SignedIn -> Shell(offline = s.offline)
+        }
+    }
+}
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Routes.HOME, "Home", Icons.Rounded.Home),
+    Tab(Routes.ARTISTS, "Artists", Icons.Rounded.Mic),
+    Tab(Routes.ALBUMS, "Albums", Icons.Rounded.Album),
+    Tab(Routes.LIBRARY, "Library", Icons.Rounded.LibraryMusic),
+    Tab(Routes.SOCIAL, "Friends", Icons.Rounded.Group),
+)
+
+@Composable
+private fun Shell(offline: Boolean) {
+    val nav = rememberNavController()
+    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    val navigator = remember(nav) { Navigator(nav) { playerOpen = true } }
+    val snackbar = remember { SnackbarHostState() }
+    val accent = LocalAccent.current
+    val badges by Social.badges.collectAsState()
+    val backStack by nav.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+
+    // One place turns every one-off message into a snackbar.
+    val say by Sheets.snackbar.collectAsState()
+    LaunchedEffect(say) {
+        say?.let { snackbar.currentSnackbarData?.dismiss(); Sheets.snackbar.value = null; snackbar.showSnackbar(it) }
+    }
+    LaunchedEffect(Unit) {
+        Playback.notices.collect { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it) }
+    }
+    LaunchedEffect(offline) { if (offline) snackbar.showSnackbar("You're offline — downloads and saved pages still work.") }
+
+    CompositionLocalProvider(LocalNav provides navigator) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) {
+                    NavHost(nav, startDestination = Routes.HOME) {
+                        composable(Routes.HOME) { HomeScreen() }
+                        composable(Routes.ARTISTS) { ArtistsScreen() }
+                        composable(Routes.ALBUMS) { AlbumsScreen() }
+                        composable(
+                            "library?tab={tab}",
+                            arguments = listOf(navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        ) { LibraryScreen(it.arguments?.getString("tab")) }
+                        composable(Routes.SOCIAL) { FriendsScreen() }
+                        composable(Routes.SEARCH) { SearchScreen() }
+                        composable(Routes.RADIO) { RadioScreen() }
+                        composable("recap") { RecapScreen() }
+                        composable(Routes.MESSAGES) { MessagesScreen() }
+                        composable(Routes.SETTINGS) { SettingsScreen() }
+                        composable(Routes.ALBUM) { AlbumScreen(it.arguments?.getString("id") ?: "") }
+                        composable(Routes.ARTIST) { ArtistScreen(it.arguments?.getString("id") ?: "") }
+                        composable(Routes.PLAYLIST) { PlaylistScreen(it.arguments?.getString("id") ?: "") }
+                        composable(Routes.PROFILE) { ProfileScreen(it.arguments?.getString("username") ?: "") }
+                        composable(
+                            Routes.THREAD,
+                            arguments = listOf(navArgument("name") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        ) { ThreadScreen(it.arguments?.getString("threadId") ?: "", it.arguments?.getString("name") ?: "Messages") }
+                    }
+                }
+                MiniPlayer(onOpen = { playerOpen = true }, modifier = Modifier.fillMaxWidth())
+                NavigationBar(
+                    containerColor = Ink.c900.copy(alpha = 0.96f),
+                    tonalElevation = 0.dp,
+                ) {
+                    tabs.forEach { tab ->
+                        val selected = route == tab.route || (tab.route == Routes.LIBRARY && route?.startsWith("library") == true)
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { navigator.tab(tab.route) },
+                            icon = {
+                                if (tab.route == Routes.SOCIAL && badges.friendRequests > 0) {
+                                    BadgedBox(badge = { Badge(containerColor = accent.c500) { Text("${badges.friendRequests}") } }) { Icon(tab.icon, tab.label) }
+                                } else Icon(tab.icon, tab.label)
+                            },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = accent.c300,
+                                selectedTextColor = accent.c300,
+                                indicatorColor = accent.c500.copy(alpha = 0.16f),
+                                unselectedIconColor = Zinc.c500,
+                                unselectedTextColor = Zinc.c500,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            SnackbarHost(snackbar, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 150.dp)) {
+                Snackbar(it, containerColor = Ink.c700, contentColor = Zinc.c100, actionColor = accent.c300)
+            }
+
+            AnimatedVisibility(
+                visible = playerOpen,
+                enter = slideInVertically(tween(350)) { it } + fadeIn(),
+                exit = slideOutVertically(tween(300)) { it } + fadeOut(),
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) { NowPlayingScreen(onClose = { playerOpen = false }) }
+            }
+
+            SheetsHost()
+        }
+    }
+}

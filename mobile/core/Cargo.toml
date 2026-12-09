@@ -1,0 +1,31 @@
+[package]
+name = "boozie-core"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Networking, session, offline cache, downloads and play counting for the Boozie Archive Android app"
+
+[lib]
+name = "boozie_core"
+crate-type = ["cdylib", "lib"]
+
+# Generates the Kotlin bindings from the built library (uniffi "library mode").
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+uniffi = { version = "0.28", features = ["cli"] }
+# rustls + webpki roots (ureq's defaults): no OpenSSL to cross-compile for Android.
+ureq = { version = "2.10", default-features = false, features = ["tls", "gzip"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"

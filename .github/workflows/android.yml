@@ -1,0 +1,112 @@
+# Builds the Boozie Archive Android app: the Rust core for arm64, its Kotlin
+# bindings, then the APK. Every push that touches mobile/ produces a signed
+# APK as a workflow artifact, and on the working branch also as a GitHub
+# release that can be downloaded straight onto a phone.
+name: Android APK
+
+on:
+  push:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile/core
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Use the runner's NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+
+      - name: Test the Rust core
+        working-directory: mobile/core
+        run: cargo test --lib
+
+      - name: Build the Rust core (arm64-v8a)
+        working-directory: mobile/core
+        run: cargo ndk -t arm64-v8a --platform 29 -o ../android/app/src/main/jniLibs build --release
+
+      # Library-mode bindgen reads UniFFI's metadata from an unstripped build;
+      # the host debug build carries the same metadata as the Android one.
+      - name: Generate Kotlin bindings
+        working-directory: mobile/core
+        run: |
+          cargo build --lib
+          cargo run --bin uniffi-bindgen -- generate \
+            --library target/debug/libboozie_core.so \
+            --language kotlin \
+            --out-dir ../android/app/src/main/kotlin \
+            --no-format
+          ls -R ../android/app/src/main/kotlin/dev/boozie/core
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode the signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.BOOZIE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/boozie.jks"
+            echo "BOOZIE_KEYSTORE_PATH=$RUNNER_TEMP/boozie.jks" >> "$GITHUB_ENV"
+            echo "Release key found."
+          else
+            echo "::warning::No BOOZIE_KEYSTORE_BASE64 secret — the APK is signed with a throwaway debug key, so each build can't update the last one in place."
+          fi
+
+      - name: Build the APK
+        working-directory: mobile/android
+        env:
+          BOOZIE_KEYSTORE_PASSWORD: ${{ secrets.BOOZIE_KEYSTORE_PASSWORD }}
+          BOOZIE_KEY_ALIAS: ${{ secrets.BOOZIE_KEY_ALIAS }}
+          BOOZIE_KEY_PASSWORD: ${{ secrets.BOOZIE_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace --no-daemon
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/BoozieArchive-1.0.${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BoozieArchive-1.0.${{ github.run_number }}
+          path: ${{ runner.temp }}/out/*.apk
+          if-no-files-found: error
+
+      - name: Publish as a release
+        if: github.ref == 'refs/heads/claude/android-app' || github.ref == 'refs/heads/claude/music-archive-webapp-q2m06s' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v1.0.${{ github.run_number }}
+          name: Boozie Archive for Android 1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: |
+            Install on your phone: open this page on it, download the APK below, and allow installs from your browser when asked.
+            Built from ${{ github.sha }}.
+          files: ${{ runner.temp }}/out/*.apk
