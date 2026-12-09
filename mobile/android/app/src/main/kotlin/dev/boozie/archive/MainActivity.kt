@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -233,7 +235,16 @@ private fun Shell(offline: Boolean) {
                 enter = slideInVertically(tween(350)) { it } + fadeIn(),
                 exit = slideOutVertically(tween(300)) { it } + fadeOut(),
             ) {
-                Box(Modifier.fillMaxSize().background(Color.Black)) { NowPlayingScreen(onClose = { playerOpen = false }) }
+                /*
+                 * The overlay must claim every touch itself. A plain
+                 * background doesn't, so a tap on the cover or any empty spot
+                 * fell through to the page underneath and played whichever
+                 * track row happened to be there.
+                 */
+                Box(
+                    Modifier.fillMaxSize().background(Color.Black)
+                        .pointerInput(Unit) { detectTapGestures { } },
+                ) { NowPlayingScreen(onClose = { playerOpen = false }) }
             }
 
             SheetsHost()
