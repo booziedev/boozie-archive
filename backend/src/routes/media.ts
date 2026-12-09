@@ -324,7 +324,7 @@ export const mediaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     const { id: rawId } = request.params as { id: string };
     const { size: rawSize } = request.query as { size?: string };
 
-    // Tracks inherit their album's artwork.
+    // A track id with no artwork of its own resolves to whatever the scanner chose for it.
     let id = rawId;
     if (!library.coverSource(id)) {
       const track = library.getTrack(id);

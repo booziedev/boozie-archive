@@ -43,6 +43,30 @@ export function parseAlbumFolder(folderName: string): { name: string; year: numb
   return { name: folderName.replace(/_/g, ' ').trim(), year: null };
 }
 
+/** How a track's artists are shown together, as Tempus and other players do: "¥$ • Kanye West • Ty Dolla $ign". */
+export const ARTIST_JOINER = ' • ';
+
+/**
+ * A track's artists: every value of a multi-value artist tag (FLAC/Ogg ARTIST repeated, ID3v2.4 TPE1
+ * with several values), each also split on ";" — the separator MetaTag and most players write into a
+ * single text. Other marks ("&", ",", " x ") stay: they're part of names like "Chase & Status" or
+ * "Tyler, The Creator". Duplicates (any case) are dropped, order kept.
+ */
+export function splitArtists(values: string[] | undefined): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values ?? []) {
+    for (const part of String(raw).split(';')) {
+      const value = clean(part);
+      if (value && !seen.has(value.toLowerCase())) {
+        seen.add(value.toLowerCase());
+        out.push(value);
+      }
+    }
+  }
+  return out;
+}
+
 /** Splits multi-value genre tags ("Rock; Indie" / "Rock/Indie") into a list. */
 export function splitGenres(values: string[] | undefined): string[] {
   if (!values || values.length === 0) return [];

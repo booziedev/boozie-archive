@@ -1,0 +1,1 @@
+* Replace the "Listening Now" feature on the admin panel since it doesn't function correctly. I had some kind of "Listening History" per individual user in mind which shows the tracks listened + at what time the user listened it. Brainstorm for better ideas to create this idea, maybe even do a full Admin panel overhaul.

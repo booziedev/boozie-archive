@@ -16,7 +16,7 @@ interface TrackRowProps {
   /** The list this row belongs to — clicking plays the whole list in order. */
   tracks: Track[];
   index: number;
-  /** Album view shows track numbers; search results show cover thumbnails. */
+  /** Album view shows track numbers beside each track's cover; search results show the cover alone. */
   variant?: 'album' | 'flat';
 }
 
@@ -51,7 +51,9 @@ export function TrackRow({ track, tracks, index, variant = 'flat' }: TrackRowPro
 
   return (
     <div
-      className={`group grid grid-cols-[2.25rem_1fr_auto] items-center gap-3 rounded-xl px-2 py-2 transition-colors duration-200 sm:gap-4 sm:px-3 ${
+      className={`group grid ${
+        isAlbumList ? 'grid-cols-[2.25rem_2.25rem_1fr_auto]' : 'grid-cols-[2.25rem_1fr_auto]'
+      } items-center gap-3 rounded-xl px-2 py-2 transition-colors duration-200 sm:gap-4 sm:px-3 ${
         isCurrent ? 'bg-accent-500/10 ring-1 ring-inset ring-accent-500/20' : 'hover:bg-white/[0.04]'
       }`}
     >
@@ -95,6 +97,22 @@ export function TrackRow({ track, tracks, index, variant = 'flat' }: TrackRowPro
           )}
         </span>
       </button>
+
+      {/*
+        Each track's own artwork, beside its number. The scanner gives a track
+        its embedded picture, else the cover.jpg in its own folder, else the
+        album's, so a compilation or a set of collected singles shows what each
+        file actually carries instead of one cover repeated down the list.
+      */}
+      {isAlbumList && (
+        <CoverImage
+          id={track.coverId ?? track.albumId}
+          name={track.album}
+          size={128}
+          rounded="rounded-lg"
+          className="h-9 w-9 shrink-0"
+        />
+      )}
 
       {/* Title + secondary line. */}
       <div className="min-w-0">

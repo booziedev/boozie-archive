@@ -4,7 +4,10 @@ export interface Track {
   id: string;
   path: string;
   title: string;
+  /** Every artist, shown together ("¥$ • Kanye West • Ty Dolla $ign"). */
   artist: string;
+  /** The same artists one by one (missing on radio and scrobbled plays). */
+  artists?: string[];
   artistId: string;
   albumArtist: string;
   album: string;

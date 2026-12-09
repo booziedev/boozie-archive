@@ -8,8 +8,8 @@ import {
   COVER_FILENAMES,
   LOSSLESS_EXTENSIONS,
 } from '../config.js';
-import { albumId as makeAlbumId, artistId as makeArtistId, trackId as makeTrackId } from './ids.js';
-import { clean, parseAlbumFolder, splitGenres, titleFromFilename } from './text.js';
+import { albumId as makeAlbumId, artistId as makeArtistId, hashId, trackId as makeTrackId } from './ids.js';
+import { ARTIST_JOINER, clean, parseAlbumFolder, splitArtists, splitGenres, titleFromFilename } from './text.js';
 import type { Album, Artist, CoverSource, LibraryIndex, Track } from '../types.js';
 
 /** Bumped whenever the on-disk index shape changes. */
@@ -18,7 +18,7 @@ import type { Album, Artist, CoverSource, LibraryIndex, Track } from '../types.j
  * scan reuses cached rows by path+size+mtime, so without this an existing
  * library would never pick the new fields up.
  */
-export const INDEX_VERSION = 4;
+export const INDEX_VERSION = 5;
 
 /** Directories that never contain music worth indexing. */
 const SKIPPED_DIRS = new Set([
@@ -349,12 +349,14 @@ export function buildTrack(file: DiscoveredFile, meta: IAudioMetadata | null): T
   const format = meta?.format;
 
   const title = clean(common?.title) ?? titleFromFilename(fileName);
+  // All of the track's artists, not just the first value of the tag.
+  const tagArtists = splitArtists(common?.artists?.length ? common.artists : common?.artist ? [common.artist] : []);
   const artist =
-    clean(common?.artist) ??
-    clean(common?.artists?.[0]) ??
+    (tagArtists.length ? tagArtists.join(ARTIST_JOINER) : null) ??
     clean(common?.albumartist) ??
     clean(artistFolder) ??
     'Unknown Artist';
+  const artists = tagArtists.length ? tagArtists : [artist];
   const albumArtist =
     clean(common?.albumartist) ?? clean(artistFolder) ?? clean(common?.artist) ?? artist;
   const album =
@@ -372,6 +374,7 @@ export function buildTrack(file: DiscoveredFile, meta: IAudioMetadata | null): T
     path: file.rel,
     title,
     artist,
+    artists,
     artistId: artistIdValue,
     albumArtist,
     album,
@@ -519,6 +522,61 @@ export async function scanLibrary(options: ScanOptions): Promise<LibraryIndex> {
   return index;
 }
 
+/** The only sidecar names a track falls back to when its own tags carry no picture. */
+const TRACK_COVER_FILES = new Set(['cover.jpg', 'cover.jpeg']);
+
+/**
+ * Gives every track its own artwork, rather than the album's.
+ *
+ * Tracks in one album often carry different pictures (singles collected
+ * together, a compilation, deluxe bonus discs), and showing the album cover on
+ * every row hides that. The order is:
+ *
+ *  1. the picture embedded in the track's own tags;
+ *  2. cover.jpg / cover.jpeg in the folder the file itself sits in, which for a
+ *     "CD2" subfolder is not necessarily the album's canonical folder;
+ *  3. the album's cover, exactly as before.
+ *
+ * Embedded art is keyed by the track id, so each file is read for its own
+ * picture. A folder's cover.jpg gets a single id per file path and is shared by
+ * every track that falls back to it, so one image is resized and cached once,
+ * not once per track. When it is the very file the album already uses, the
+ * album's id is reused outright.
+ *
+ * This runs on every scan, cached rows included, so it needs no INDEX_VERSION bump.
+ */
+function assignTrackCovers(
+  tracks: Track[],
+  covers: Record<string, CoverSource>,
+  imagesByDir: Map<string, string[]>,
+): void {
+  for (const track of tracks) {
+    if (track.hasEmbeddedCover) {
+      covers[track.id] = { kind: 'embedded', trackId: track.id };
+      track.coverId = track.id;
+      continue;
+    }
+
+    const slash = track.path.lastIndexOf('/');
+    const dir = slash === -1 ? '' : track.path.slice(0, slash);
+    const file = imagesByDir.get(dir)?.find((name) => TRACK_COVER_FILES.has(name.toLowerCase()));
+    if (file) {
+      const rel = dir ? `${dir}/${file}` : file;
+      const albumSource = covers[track.albumId];
+      if (albumSource?.kind === 'file' && albumSource.path === rel) {
+        track.coverId = track.albumId;
+      } else {
+        const id = hashId('cv_', rel);
+        covers[id] ??= { kind: 'file', path: rel };
+        track.coverId = id;
+      }
+      continue;
+    }
+
+    track.coverId = track.albumId;
+  }
+}
+
 /** Groups tracks into albums and artists and resolves cover art sources. */
 export function aggregate(
   root: string,
@@ -615,6 +673,8 @@ export function aggregate(
 
     albums.push(album);
   }
+
+  assignTrackCovers(tracks, covers, imagesByDir);
 
   interface ArtistAccumulator {
     artist: Artist;

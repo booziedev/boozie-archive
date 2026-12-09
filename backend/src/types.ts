@@ -19,7 +19,10 @@ export interface Track {
   /** Path relative to MUSIC_ROOT. Always POSIX separators. */
   path: string;
   title: string;
+  /** Every artist, shown together ("¥$ • Kanye West • Ty Dolla $ign"). */
   artist: string;
+  /** The same artists one by one; the first is the main artist. */
+  artists: string[];
   artistId: string;
   albumArtist: string;
   album: string;
