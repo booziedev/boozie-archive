@@ -487,3 +487,43 @@ data class DownloadProgress(
     val state: String = "",
     val error: String? = null,
 )
+
+// --------------------------------------------------------------- navidrome import
+
+@Serializable
+data class NavidromeStatus(val enabled: Boolean = false)
+
+@Serializable
+data class NavidromePlaylist(
+    val id: String = "",
+    val name: String = "",
+    val comment: String = "",
+    val songCount: Int = 0,
+    val duration: Double = 0.0,
+    val ownerName: String = "",
+    val smart: Boolean = false,
+    val imported: Boolean = false,
+)
+
+@Serializable
+data class NavidromePlaylistsResponse(val playlists: List<NavidromePlaylist> = emptyList())
+
+@Serializable
+data class MissingSong(val title: String = "", val artist: String = "")
+
+@Serializable
+data class NavidromeImportResult(
+    val navidromeId: String = "",
+    val name: String = "",
+    val playlistId: String? = null,
+    val updated: Boolean = false,
+    val matched: Int = 0,
+    val total: Int = 0,
+    val missing: List<MissingSong> = emptyList(),
+    val missingCount: Int = 0,
+    val truncated: Boolean = false,
+    val error: String? = null,
+)
+
+@Serializable
+data class NavidromeImportResponse(val results: List<NavidromeImportResult> = emptyList())

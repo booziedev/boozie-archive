@@ -193,4 +193,22 @@ object Api {
     suspend fun party(id: String): PartyState? = Core.get<PartyEnvelope>("/api/parties/${Core.enc(id)}", cache = false).party
 
     suspend fun leaveParty(id: String) { Core.sendRaw("POST", "/api/parties/${Core.enc(id)}/leave") }
+
+    // ---------------------------------------------------------------- navidrome import
+    // The Navidrome password goes in the body of each call and is never kept.
+    suspend fun navidromeEnabled(): Boolean =
+        runCatching { Core.get<NavidromeStatus>("/api/navidrome", cache = false).enabled }.getOrDefault(false)
+
+    suspend fun navidromePlaylists(username: String, password: String): List<NavidromePlaylist> {
+        val body = buildJsonObject { put("username", username); put("password", password) }.toString()
+        return Core.send<NavidromePlaylistsResponse>("POST", "/api/navidrome/playlists", body).playlists
+    }
+
+    suspend fun navidromeImport(username: String, password: String, ids: List<String>): List<NavidromeImportResult> {
+        val body = buildJsonObject {
+            put("username", username); put("password", password)
+            put("playlistIds", buildJsonArray { ids.forEach { add(it) } })
+        }.toString()
+        return Core.send<NavidromeImportResponse>("POST", "/api/navidrome/import", body).results
+    }
 }

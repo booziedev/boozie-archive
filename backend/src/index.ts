@@ -20,6 +20,7 @@ import { describeFrontendBuild } from './lib/build.js';
 import { historyRoutes } from './routes/history.js';
 import { mediaRoutes } from './routes/media.js';
 import { playlistRoutes } from './routes/playlists.js';
+import { navidromeRoutes } from './routes/navidrome.js';
 import { presenceRoutes } from './routes/presence.js';
 import { radioRoutes } from './routes/radio.js';
 import { scrobbleRoutes } from './routes/scrobbles.js';
@@ -194,6 +195,7 @@ async function main() {
     '/api/history',
     '/api/favourites',
     '/api/playlists',
+    '/api/navidrome',
     '/api/playlist-cover/',
     '/api/station-cover/',
     // Album downloads follow the library's rules; a playlist download follows
@@ -331,6 +333,7 @@ async function main() {
     await app.register(historyRoutes, { prefix: '/api' });
     await app.register(favouriteRoutes, { prefix: '/api' });
     await app.register(playlistRoutes, { prefix: '/api' });
+    await app.register(navidromeRoutes, { prefix: '/api' });
     await app.register(radioRoutes, { prefix: '/api' });
     await app.register(scrobbleRoutes, { prefix: '/api' });
     await app.register(showcaseRoutes, { prefix: '/api' });

@@ -415,9 +415,17 @@ private fun PlaylistsTab() {
     val scope = rememberCoroutineScope()
     val loader = rememberLoader("playlists", cached = { Core.cached<dev.boozie.archive.data.PlaylistsResponse>("/api/playlists")?.playlists }) { Api.playlists() }
     var creating by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    // Shown only when the admin has set NAVIDROME_URL on the server.
+    val navidrome = rememberLoader("navidrome-enabled") { Api.navidromeEnabled() }
     Loaded(loader) { list ->
         LazyVerticalGrid(GridCells.Adaptive(150.dp), contentPadding = PaddingValues(10.dp, 10.dp, 10.dp, 24.dp)) {
+            if (navidrome.data == true) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    GhostButton("Import from Navidrome", Icons.Rounded.Download, { importing = true }, Modifier.fillMaxWidth().padding(6.dp))
+                }
+            }
             item {
                 Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { creating = true }.padding(6.dp)) {
                     Box(
@@ -432,6 +440,7 @@ private fun PlaylistsTab() {
             items(list, key = { it.id }) { p -> PlaylistCard(p, { nav.playlist(p.id) }) }
         }
     }
+    if (importing) NavidromeImportSheet(onDismiss = { importing = false }, onImported = { loader.reload() })
     if (creating) {
         AlertDialog(
             onDismissRequest = { creating = false }, containerColor = Ink.c800,

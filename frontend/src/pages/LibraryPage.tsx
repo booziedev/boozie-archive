@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownUp, Heart, Library, Loader2, Plus } from 'lucide-react';
+import { ArrowDownUp, Download, Heart, Library, Loader2, Plus } from 'lucide-react';
 
 import { AlbumCard } from '../components/AlbumCard';
 import { ArtistCard } from '../components/ArtistCard';
+import { NavidromeImportDialog } from '../components/NavidromeImportDialog';
 import { PageHeader } from '../components/PageHeader';
 import { PlaylistCard } from '../components/PlaylistCard';
 import { EmptyState, ErrorState } from '../components/states';
-import { playlists as api } from '../lib/api';
+import { navidrome, playlists as api } from '../lib/api';
 import { useFavorites } from '../context/FavoritesContext';
 import type { Album, Artist, Playlist, Saved } from '../lib/types';
 
@@ -74,6 +75,9 @@ export function LibraryPage() {
   const [sort, setSort] = useState<Sort>('recent');
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
+  const [importing, setImporting] = useState(false);
+  // Hidden unless the admin has set NAVIDROME_URL on the server.
+  const navidromeStatus = useQuery({ queryKey: ['navidrome'], queryFn: () => navidrome.status(), staleTime: 5 * 60_000 });
 
   const raw = params.get('filter');
   const filter: Filter = isFilter(raw) ? raw : 'all';
@@ -176,13 +180,23 @@ export function LibraryPage() {
         subtitle="Everything you have saved."
         actions={
           !creating && (
-            <button type="button" onClick={() => setCreating(true)} className="btn-primary">
-              <Plus size={16} />
-              New playlist
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {navidromeStatus.data?.enabled && (
+                <button type="button" onClick={() => setImporting(true)} className="btn-ghost">
+                  <Download size={16} />
+                  Import from Navidrome
+                </button>
+              )}
+              <button type="button" onClick={() => setCreating(true)} className="btn-primary">
+                <Plus size={16} />
+                New playlist
+              </button>
+            </div>
           )
         }
       />
+
+      {importing && <NavidromeImportDialog onClose={() => setImporting(false)} />}
 
       {creating && (
         <form

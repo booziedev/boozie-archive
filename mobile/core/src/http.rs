@@ -14,7 +14,8 @@ const MAX_JSON_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(30))
+        // Generous: a Navidrome import of many playlists answers only when it is done.
+        .timeout_read(Duration::from_secs(180))
         .user_agent(concat!("BoozieArchiveAndroid/", env!("CARGO_PKG_VERSION")))
         .redirects(3)
         .build()

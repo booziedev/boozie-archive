@@ -266,6 +266,16 @@ export const config = {
    * Create one at last.fm/api/account/create. Without it the Connections
    * section says so and the poller never runs.
    */
+  /**
+   * Navidrome, for importing members' playlists (lib/navidrome.ts).
+   *
+   * Set by the admin, never by a member: the server only ever talks to this
+   * one address, so the import can't be turned into a way to make the Pi
+   * fetch arbitrary URLs — which is also why it may point at a LAN or tailnet
+   * address that assertSafeUrl would refuse for user input. Empty = the
+   * feature is off and its button hidden.
+   */
+  navidromeUrl: str('NAVIDROME_URL', '').trim().replace(/\/+$/, ''),
   lastfmApiKey: str('LASTFM_API_KEY', ''),
   /** Overridable so the poller can be pointed at a local stub in tests. */
   lastfmApiBase: str('LASTFM_API_BASE', 'https://ws.audioscrobbler.com/2.0/'),

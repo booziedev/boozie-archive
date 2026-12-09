@@ -25,6 +25,8 @@ import type {
   PlaybackHold,
   PendingProfile,
   PlayRecord,
+  NavidromeImportResult,
+  NavidromePlaylist,
   Playlist,
   PlaylistEntry,
   PlaylistMember,
@@ -604,6 +606,21 @@ export const playlists = {
  * Listing and playing are open to any account; everything that changes the
  * list is refused for anyone but an admin, server-side.
  */
+/**
+ * Importing playlists from Navidrome. The Navidrome password is sent with each
+ * call (in the body, never the URL) and the server doesn't keep it.
+ */
+export const navidrome = {
+  status: () => request<{ enabled: boolean }>('/api/navidrome'),
+  list: (credentials: { username: string; password: string }) =>
+    jsonRequest<{ playlists: NavidromePlaylist[] }>('/api/navidrome/playlists', 'POST', credentials),
+  import: (credentials: { username: string; password: string }, playlistIds: string[]) =>
+    jsonRequest<{ results: NavidromeImportResult[]; playlists: Playlist[] }>('/api/navidrome/import', 'POST', {
+      ...credentials,
+      playlistIds,
+    }),
+};
+
 export const radio = {
   list: () => request<{ stations: Station[] }>('/api/radio'),
   create: (input: {

@@ -823,4 +823,19 @@ export const migrations: Migration[] = [
        */
     `,
   },
+  {
+    id: '020_playlist_imports',
+    sql: /* sql */ `
+      /*
+       * Where an imported playlist came from, so importing it again updates
+       * the same playlist instead of making a second copy. Both null for
+       * every playlist made here. Nothing is dropped or rewritten.
+       */
+      ALTER TABLE playlists ADD COLUMN IF NOT EXISTS import_source text;
+      ALTER TABLE playlists ADD COLUMN IF NOT EXISTS import_key    text;
+      CREATE UNIQUE INDEX IF NOT EXISTS playlists_import_key_idx
+        ON playlists (owner_id, import_source, import_key)
+        WHERE import_key IS NOT NULL;
+    `,
+  },
 ];

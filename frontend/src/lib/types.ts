@@ -690,3 +690,30 @@ export interface Favourites {
     artists: Saved<Artist>[];
   };
 }
+
+/** One of the member's Navidrome playlists, as offered for import. */
+export interface NavidromePlaylist {
+  id: string;
+  name: string;
+  comment: string;
+  songCount: number;
+  duration: number;
+  ownerName: string;
+  smart: boolean;
+  /** Imported into this account before; importing again updates it. */
+  imported: boolean;
+}
+
+export interface NavidromeImportResult {
+  navidromeId: string;
+  name: string;
+  playlistId: string | null;
+  updated: boolean;
+  matched: number;
+  total: number;
+  /** Songs that couldn't be found in the archive (first 200). */
+  missing: { title: string; artist: string }[];
+  missingCount: number;
+  truncated: boolean;
+  error: string | null;
+}

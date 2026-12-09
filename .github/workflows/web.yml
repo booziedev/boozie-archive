@@ -1,0 +1,31 @@
+# Typechecks and builds the backend and the site on every push that touches
+# them — the same `npm run typecheck` / `npm run build` the Pi runs before a
+# restart, so a broken change is caught here instead of on the live server.
+name: Backend and site build
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "package.json"
+      - ".github/workflows/web.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix frontend
+      - run: npm run typecheck
+      - run: npm run build
