@@ -372,3 +372,23 @@ npm run dev:frontend              # Vite :5173, proxies /api → :1981
 - Strict TypeScript on both sides. Backend ESM imports use the `.js` suffix (NodeNext).
 - Features that contact third parties are **opt-in or keyless**, run server-side, and are off when
   their key is missing.
+
+---
+
+## 13. Android app (`mobile/`, branch `claude/android-app`)
+
+A native client for this API — not Navidrome/Subsonic — so tags read exactly as on the site. Details in
+`mobile/README.md`.
+
+- **Rust core** (`mobile/core`, UniFFI → Kotlin): ureq + rustls HTTP with a cookie jar, SQLite cache of
+  library GETs (offline browse; cleared on sign-out), resumable downloads of the original file via
+  `/api/stream/:id` + Range, and the web player's play-count rule (`tracker.rs`), with offline plays queued.
+- **Kotlin/Compose UI + Media3** (`mobile/android`): ExoPlayer in a `MediaSessionService`, float output
+  so 24-bit isn't truncated, optional bit-perfect USB DAC mode (Android 14+), ReplayGain off by default.
+- **Backend contract**: cookie session like the browser; writes carry `X-Requested-With: boozie-archive`
+  (the CSRF opt-in for clients with no Origin). Presence/listen-along/holds use the same polling as
+  `PresenceContext`. **No backend changes** — but API shape changes now also need
+  `mobile/android/.../data/Models.kt` (and `Api.kt`) updated, alongside `frontend/src/lib/types.ts`.
+- **CI**: `.github/workflows/android.yml` tests the core, builds the APK, smoke-tests it on an emulator,
+  and publishes a pre-release on the branch. The root `.gitignore`'s `data/` rule is overridden for the
+  app's `data` package in `mobile/android/.gitignore`.
