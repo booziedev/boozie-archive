@@ -23,21 +23,25 @@ pub(crate) fn agent() -> ureq::Agent {
 /// "raspi5.tail6dc6a1.ts.net/" → "https://raspi5.tail6dc6a1.ts.net".
 /// A bare host gets https; an explicit http:// (a LAN address) is kept.
 pub(crate) fn normalise_server(input: &str) -> Option<String> {
-    let trimmed = input.trim().trim_end_matches('/');
-    if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
+    let input = input.trim();
+    if input.is_empty() || input.contains(char::is_whitespace) {
         return None;
     }
-    let with_scheme = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        trimmed.to_string()
+    let lower = input.to_ascii_lowercase();
+    // Split the scheme off before trimming slashes, so "https://" on its
+    // own is recognised as empty rather than becoming a host called "https:".
+    let (scheme, rest) = if lower.starts_with("http://") {
+        ("http", &input[7..])
+    } else if lower.starts_with("https://") {
+        ("https", &input[8..])
     } else {
-        format!("https://{trimmed}")
+        ("https", input)
     };
-    // Must have something after the scheme, and no path games.
-    let rest = with_scheme.split_once("://")?.1;
-    if rest.is_empty() || rest.starts_with('/') {
+    let rest = rest.trim_end_matches('/');
+    if rest.is_empty() || rest.starts_with('/') || rest.contains("://") {
         return None;
     }
-    Some(with_scheme)
+    Some(format!("{scheme}://{rest}"))
 }
 
 pub(crate) fn cookie_header(cookies: &[(String, String)]) -> Option<String> {
