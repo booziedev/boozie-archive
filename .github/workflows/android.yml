@@ -110,3 +110,34 @@ jobs:
             Install on your phone: open this page on it, download the APK below, and allow installs from your browser when asked.
             Built from ${{ github.sha }}.
           files: ${{ runner.temp }}/out/*.apk
+
+  # Boots an emulator and launches the APK, so a build that compiles but
+  # crashes on open never gets called working. The x86_64 image runs the
+  # arm64 build through Android's ARM translation.
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: BoozieArchive-1.0.${{ github.run_number }}
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash mobile/ci/smoke.sh "$(ls apk/*.apk | head -1)" smoke-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ github.run_number }}
+          path: smoke-out

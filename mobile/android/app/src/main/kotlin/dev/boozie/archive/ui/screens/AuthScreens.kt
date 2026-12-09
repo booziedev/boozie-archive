@@ -1,6 +1,18 @@
 package dev.boozie.archive.ui.screens
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import dev.boozie.archive.data.Api
+import dev.boozie.archive.data.ApiException
+import dev.boozie.archive.data.Core
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +77,31 @@ fun LoginScreen() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showServer by remember { mutableStateOf(Prefs.lastServer != Prefs.DEFAULT_SERVER) }
+    var reach by remember { mutableStateOf<String?>(null) }
+    var reachOk by remember { mutableStateOf<Boolean?>(null) }
+
+    // Checks the address as it's typed, on the public context route, so a
+    // typo shows up before a sign-in attempt rather than as a vague failure.
+    LaunchedEffect(server) {
+        reachOk = null; reach = null
+        delay(600)
+        reach = "Looking for the archive…"
+        runCatching {
+            Core.call { Core.native.setServer(server) }
+            Api.context()
+        }.onSuccess { ctx ->
+            reachOk = true
+            reach = when {
+                ctx.maintenance?.enabled == true -> "Archive found — closed for maintenance right now"
+                ctx.needsSetup -> "Archive found — it has no accounts yet"
+                else -> "Archive found"
+            }
+        }.onFailure { e ->
+            reachOk = false
+            reach = (e as? ApiException)?.message ?: e.message ?: "Couldn't reach that address."
+            showServer = true
+        }
+    }
 
     fun submit() {
         if (busy || username.isBlank() || password.isBlank()) return
@@ -102,6 +139,17 @@ fun LoginScreen() {
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                     leading = { Icon(Icons.Rounded.Public, null, tint = Zinc.c500) },
                 )
+            }
+            reach?.let { text ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(8.dp).clip(CircleShape).background(
+                            when (reachOk) { true -> Color(0xFF34D399); false -> MaterialTheme.colorScheme.error; null -> Zinc.c500 },
+                        ),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text, color = Zinc.c400, style = MaterialTheme.typography.bodySmall)
+                }
             }
             BoozieField(
                 username, { username = it }, "Username",
