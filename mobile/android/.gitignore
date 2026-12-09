@@ -7,3 +7,6 @@ local.properties
 /app/src/main/kotlin/dev/boozie/core/
 *.jks
 *.keystore
+
+# The repo root ignores every data/ folder (the Pi's runtime data); this one is source.
+!app/src/main/kotlin/dev/boozie/archive/data/
