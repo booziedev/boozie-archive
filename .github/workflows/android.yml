@@ -68,6 +68,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Without release secrets, builds are signed with the debug key. Keeping
+      # that one key in the cache means each new APK still installs over the
+      # last instead of demanding an uninstall (which would lose downloads).
+      - name: Reuse the same debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: boozie-debug-keystore-v1
+
       - name: Decode the signing key
         env:
           KEYSTORE_B64: ${{ secrets.BOOZIE_KEYSTORE_BASE64 }}
