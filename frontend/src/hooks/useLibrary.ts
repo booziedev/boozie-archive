@@ -33,6 +33,10 @@ export function useArtist(id: string | undefined) {
   });
 }
 
+export function useAlbumQualities() {
+  return useQuery({ queryKey: ['album-qualities'], queryFn: api.albumQualities, staleTime: FIVE_MINUTES });
+}
+
 export function useAlbums(params: ListParams) {
   return useQuery({
     queryKey: ['albums', params],

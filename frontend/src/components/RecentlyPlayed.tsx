@@ -8,6 +8,7 @@ import { history } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { PlayRecord, Track } from '../lib/types';
+import { useDragScroll } from '../hooks/useDragScroll';
 
 /** A play row, with the live library track attached where its id still resolves. */
 type RecentPlay = PlayRecord & { track: Track | null };
@@ -21,6 +22,7 @@ type RecentPlay = PlayRecord & { track: Track | null };
  * playable any more, and says so by not offering the button.
  */
 export function RecentlyPlayed({ limit = 12 }: { limit?: number }) {
+  const drag = useDragScroll<HTMLDivElement>();
   const { user } = useAuth();
   const { playTracks } = usePlayer();
 
@@ -59,7 +61,7 @@ export function RecentlyPlayed({ limit = 12 }: { limit?: number }) {
         A scrolling strip rather than a wrapping grid: this is a short glance
         back, and it should not push the rest of the page down on a phone.
       */}
-      <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2">
+      <div ref={drag} className="-mx-1 flex cursor-grab snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2">
         {plays.map((play) => {
           // Empty is fine: CoverImage falls back to a name-derived gradient.
           const cover = play.track?.coverId ?? play.albumId ?? '';

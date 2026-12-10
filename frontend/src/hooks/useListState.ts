@@ -11,6 +11,8 @@ export interface ListState {
   year: number | '';
   sort: SortKey;
   limit: number;
+  /** Albums only: see ListParams.quality. */
+  quality: string;
 }
 
 /**
@@ -32,6 +34,7 @@ export function useListState(defaultSort: SortKey = 'name', pageSize = 60) {
       year: Number.isFinite(rawYear) ? rawYear : '',
       sort: rawSort && SORT_KEYS.includes(rawSort as SortKey) ? (rawSort as SortKey) : defaultSort,
       limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : pageSize,
+      quality: params.get('quality') ?? '',
     };
   }, [params, defaultSort, pageSize]);
 

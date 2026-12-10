@@ -27,6 +27,7 @@ import type {
   PlayRecord,
   Layout,
   NavidromeImportResult,
+  QualityOption,
   NavidromePlaylist,
   Playlist,
   PlaylistEntry,
@@ -116,6 +117,8 @@ export interface ListParams {
   bpmMin?: number;
   bpmMax?: number;
   key?: string;
+  /** Albums only: lossless | hires | cd | lossy | "<bits>-<hz>". */
+  quality?: string;
   sort?: SortKey;
   limit?: number;
   offset?: number;
@@ -695,6 +698,7 @@ export const api = {
     request<Page<Track>>(`/api/artists/${encodeURIComponent(id)}/tracks${qs(params)}`),
 
   albums: (params?: ListParams) => request<Page<Album>>(`/api/albums${qs(params)}`),
+  albumQualities: () => request<QualityOption[]>('/api/albums/qualities'),
   album: (id: string) => request<AlbumDetail>(`/api/albums/${encodeURIComponent(id)}`),
 
   tracks: (params?: ListParams) => request<Page<Track>>(`/api/tracks${qs(params)}`),

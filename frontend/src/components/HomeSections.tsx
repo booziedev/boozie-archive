@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
 import { usePresence } from '../context/PresenceContext';
 import { useFavorites } from '../context/FavoritesContext';
+import { useDragScroll } from '../hooks/useDragScroll';
 import { useLayout } from '../hooks/useLayout';
 import type { HomeSection, HomeSectionType, Pin, SectionSize, SectionView, Track } from '../lib/types';
 
@@ -102,6 +103,7 @@ function EntryLink({ e, children, className }: { e: Entry; children: ReactNode; 
 }
 
 export function EntryCollection({ entries, view, size }: { entries: Entry[]; view: SectionView; size: SectionSize }) {
+  const drag = useDragScroll<HTMLDivElement>();
   if (view === 'list') {
     return (
       <ul className="divide-y divide-white/5 rounded-2xl border border-white/5 bg-ink-900/40">
@@ -149,7 +151,7 @@ export function EntryCollection({ entries, view, size }: { entries: Entry[]; vie
     );
   }
   return (
-    <div className="no-scrollbar scroll-touch -mx-1 flex gap-4 overflow-x-auto px-1 pb-1">
+    <div ref={drag} className="no-scrollbar scroll-touch -mx-1 flex cursor-grab gap-4 overflow-x-auto px-1 pb-1">
       {entries.map((e) => (
         <div key={e.key} className="shrink-0" style={{ width: ROW_WIDTH[size] }}>{card(e)}</div>
       ))}
@@ -170,17 +172,31 @@ export function pinTarget(p: Pin): string {
   }
 }
 
-export function pinEntry(p: Pin): Entry {
+/**
+ * A pin only keeps a playlist's id and name, so its cover comes from the
+ * member's playlists: an uploaded cover, else the collage id the server
+ * picked. Playlists they no longer have fall back to the icon.
+ */
+export function usePlaylistCovers() {
+  const { user } = useAuth();
+  const lists = useQuery({ queryKey: ['playlists'], queryFn: () => playlists.list(), enabled: Boolean(user), staleTime: 60_000 });
+  return new Map((lists.data?.playlists ?? []).map((pl) => [pl.id, { url: pl.coverUrl, coverId: pl.coverId ?? null }]));
+}
+
+export function pinEntry(p: Pin, covers?: Map<string, { url: string | null; coverId: string | null }>): Entry {
   const art = p.kind === 'album' || p.kind === 'artist';
+  const list = p.kind === 'playlist' ? covers?.get(p.id) : undefined;
+  const hasListCover = Boolean(list && (list.url || list.coverId));
   return {
     key: `${p.kind}:${p.id}`,
     title: p.name,
     subtitle: p.subtitle || undefined,
     to: pinTarget(p),
-    coverId: art ? p.id : null,
-    hasCover: art,
+    coverId: art ? p.id : list?.coverId ?? null,
+    src: list?.url ?? null,
+    hasCover: art || hasListCover,
     round: p.kind === 'artist',
-    icon: art ? undefined : pinIcon(p.kind, 28),
+    icon: art || hasListCover ? undefined : pinIcon(p.kind, 28),
   };
 }
 
@@ -222,6 +238,7 @@ function useSectionEntries(s: HomeSection): Entry[] | null {
   const { items } = useFavorites();
   const { statuses } = usePresence();
   const { layout } = useLayout();
+  const covers = usePlaylistCovers();
   const on = (type: HomeSectionType) => s.type === type && Boolean(user);
   const stale = { staleTime: 60_000 };
 
@@ -238,7 +255,7 @@ function useSectionEntries(s: HomeSection): Entry[] | null {
 
   switch (s.type) {
     case 'pinned':
-      return (layout?.pins ?? []).slice(0, s.count).map(pinEntry);
+      return (layout?.pins ?? []).slice(0, s.count).map((p) => pinEntry(p, covers));
     case 'recent':
       return recent.data ? recent.data.map((a) => ({ ...albumEntry(a), onPlay: () => void playAlbum(a.id) })) : null;
     case 'random':
@@ -278,8 +295,8 @@ function useSectionEntries(s: HomeSection): Entry[] | null {
             subtitle: `${w.playlist.trackCount} tracks`,
             to: `/playlists/${encodeURIComponent(w.playlist.id)}`,
             src: w.playlist.coverUrl,
-            coverId: w.playlist.coverUrl ? null : w.playlist.id,
-            hasCover: Boolean(w.playlist.coverUrl),
+            coverId: w.playlist.coverId ?? null,
+            hasCover: Boolean(w.playlist.coverUrl || w.playlist.coverId),
           }))
         : null;
     case 'artists':
@@ -353,6 +370,7 @@ function ResumeCard() {
 
 function Tiles({ editing }: { editing: boolean }) {
   const { layout, update } = useLayout();
+  const covers = usePlaylistCovers();
   const [picking, setPicking] = useState(false);
   if (!layout) return null;
   // Downloads only exist in the app; the site skips that tile.
@@ -367,7 +385,7 @@ function Tiles({ editing }: { editing: boolean }) {
     <>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {tiles.map((t) => {
-          const e = pinEntry(t);
+          const e = pinEntry(t, covers);
           return (
             <div key={e.key} className="relative">
               <Link to={pinTarget(t)} className="flex h-14 items-center gap-3 overflow-hidden rounded-xl border border-white/5 bg-ink-800/80 pr-3 transition-colors hover:bg-ink-750">

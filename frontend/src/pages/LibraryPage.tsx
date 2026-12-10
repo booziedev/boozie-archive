@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Download, Eye, EyeOff, Heart, LayoutGrid, Library, List, Loader2, Pin as PinIcon, Plus, Rows3, Settings2, X } from 'lucide-react';
+import { ArrowDown, ArrowDownUp, ArrowUp, Download, Eye, EyeOff, Heart, LayoutGrid, Library, List, Loader2, Pin as PinIcon, Plus, Rows3, Settings2, Tag, X } from 'lucide-react';
 import { AlbumCard } from '../components/AlbumCard';
 import { ArtistCard } from '../components/ArtistCard';
 import { CoverImage } from '../components/CoverImage';
+import { Dropdown } from '../components/Dropdown';
 import { NavidromeImportDialog } from '../components/NavidromeImportDialog';
 import { PageHeader } from '../components/PageHeader';
 import { PlaylistCard } from '../components/PlaylistCard';
@@ -13,6 +14,7 @@ import { TrackRow } from '../components/TrackRow';
 import { EmptyState, ErrorState } from '../components/states';
 import { history, navidrome, playlists as api } from '../lib/api';
 import { useFavorites } from '../context/FavoritesContext';
+import { useDragScroll } from '../hooks/useDragScroll';
 import { useLayout } from '../hooks/useLayout';
 import type { Album, Artist, Layout, LibraryTab, Playlist, Saved, TabSettings } from '../lib/types';
 
@@ -74,6 +76,7 @@ export function LibraryPage() {
   const [importing, setImporting] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const { layout, update } = useLayout();
+  const tabsDrag = useDragScroll<HTMLDivElement>();
   // Hidden unless the admin has set NAVIDROME_URL on the server.
   const navidromeStatus = useQuery({ queryKey: ['navidrome'], queryFn: () => navidrome.status(), staleTime: 5 * 60_000 });
   const query = useQuery({ queryKey: ['playlists'], queryFn: () => api.list() });
@@ -150,7 +153,6 @@ export function LibraryPage() {
       if (tab === 'generated' && !(entry.kind === 'playlist' && entry.playlist.kind !== 'manual')) return false;
       if (tab === 'albums' && entry.kind !== 'album') return false;
       if (tab === 'artists' && entry.kind !== 'artist') return false;
-      if (settings.hiRes && entry.kind === 'album' && !entry.album.lossless) return false;
       if (settings.genre && entry.kind === 'album' && !entry.album.genres.includes(settings.genre)) return false;
       return true;
     });
@@ -242,7 +244,7 @@ export function LibraryPage() {
         <>
           {/* Tabs scroll rather than wrap on a phone, so the row stays one line. */}
           <div className="flex items-center gap-2 border-b border-white/5">
-            <div role="tablist" className="no-scrollbar scroll-touch -mx-1 flex flex-1 gap-5 overflow-x-auto px-1">
+            <div ref={tabsDrag} role="tablist" className="no-scrollbar scroll-touch -mx-1 flex flex-1 gap-5 overflow-x-auto px-1">
               {tabs.map((key) => (
                 <button
                   key={key}
@@ -264,38 +266,24 @@ export function LibraryPage() {
 
           {tab !== 'liked' && (
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-xs text-zinc-500">
-                Sort
-                <select
-                  value={sortOptions.some((s) => s.key === settings.sort) ? settings.sort : 'recent'}
-                  onChange={(e) => setSettings({ sort: e.target.value as TabSettings['sort'] })}
-                  className="rounded-full border border-white/10 bg-ink-850 px-2.5 py-1 text-xs text-zinc-200"
-                >
-                  {sortOptions.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                </select>
-              </label>
+              <Dropdown
+                label="Sort by"
+                icon={<ArrowDownUp size={13} className="opacity-70" />}
+                value={sortOptions.some((o) => o.key === settings.sort) ? settings.sort : 'recent'}
+                onChange={(sort) => setSettings({ sort })}
+                options={sortOptions.map((o) => ({ value: o.key, label: o.label }))}
+              />
               {(tab === 'albums' || tab === 'all') && (
                 <>
-                  <button
-                    type="button"
-                    aria-pressed={settings.hiRes}
-                    onClick={() => setSettings({ hiRes: !settings.hiRes })}
-                    className={`rounded-full border px-3 py-1 text-xs font-medium ${settings.hiRes ? 'border-accent-500/45 bg-accent-500/20 text-accent-100' : 'border-white/10 text-zinc-400 hover:text-zinc-200'}`}
-                  >
-                    Lossless only
-                  </button>
                   {genres.length > 0 && (
-                    <label className="flex items-center gap-1.5 text-xs text-zinc-500">
-                      <span className="sr-only">Genre</span>
-                      <select
-                        value={settings.genre}
-                        onChange={(e) => setSettings({ genre: e.target.value })}
-                        className="rounded-full border border-white/10 bg-ink-850 px-2.5 py-1 text-xs text-zinc-200"
-                      >
-                        <option value="">Any genre</option>
-                        {genres.map((g) => <option key={g} value={g}>{g}</option>)}
-                      </select>
-                    </label>
+                    <Dropdown
+                      label="Genre"
+                      icon={<Tag size={13} className="opacity-70" />}
+                      neutral=""
+                      value={settings.genre}
+                      onChange={(genre) => setSettings({ genre })}
+                      options={[{ value: '', label: 'Any genre' }, ...genres.map((g) => ({ value: g, label: g }))]}
+                    />
                   )}
                 </>
               )}
@@ -336,7 +324,7 @@ export function LibraryPage() {
             <LikedList />
           ) : settings.view === 'grid' ? (
             <div className="grid gap-x-4 gap-y-7" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${GRID_MIN[coverSize] ?? 164}px, 1fr))` }}>
-              {tab === 'all' && !settings.hiRes && !settings.genre && <LikedCard count={count('track')} />}
+              {tab === 'all' && !settings.genre && <LikedCard count={count('track')} />}
               {visible.map((entry) => (
                 <div key={entry.key} className="relative">
                   {entry.pinned && <PinBadge />}

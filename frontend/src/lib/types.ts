@@ -92,6 +92,9 @@ export interface Album {
   duration: number;
   formats: string[];
   lossless: boolean;
+  /** Best bit depth / sample rate (Hz) among its lossless tracks; null when lossy or unknown. */
+  bitDepth?: number | null;
+  sampleRate?: number | null;
   addedAt: number;
   folder: string;
   hasCover: boolean;
@@ -767,4 +770,11 @@ export interface Layout {
     pinnedFirst: boolean;
   };
   pins: Pin[];
+}
+
+/** One option of the albums page's quality filter. */
+export interface QualityOption {
+  key: string;
+  label: string;
+  count: number;
 }

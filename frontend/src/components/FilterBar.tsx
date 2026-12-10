@@ -1,6 +1,7 @@
-import { SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDownUp, AudioWaveform, Calendar, Tag, X } from 'lucide-react';
 
-import { useGenres, useYears } from '../hooks/useLibrary';
+import { Dropdown } from './Dropdown';
+import { useAlbumQualities, useGenres, useYears } from '../hooks/useLibrary';
 import { formatNumber } from '../lib/format';
 import type { SortKey } from '../lib/types';
 
@@ -20,12 +21,13 @@ interface FilterBarProps {
   year?: number | '';
   onYearChange?: (value: number | '') => void;
 
+  /** Albums only: lossless groups and exact bit depth / sample rate. */
+  quality?: string;
+  onQualityChange?: (value: string) => void;
+
   total?: number;
   unit?: string;
 }
-
-const selectClass =
-  'appearance-none rounded-xl border border-white/10 bg-ink-850 px-3 py-2 pr-8 text-xs font-medium text-zinc-300 transition-colors hover:border-white/20 focus:border-accent-500/50 focus:outline-none';
 
 /** Filter/sort row shared by the artists, albums and tracks pages. */
 export function FilterBar({
@@ -39,12 +41,15 @@ export function FilterBar({
   onGenreChange,
   year,
   onYearChange,
+  quality,
+  onQualityChange,
   total,
   unit = 'results',
 }: FilterBarProps) {
   const { data: genres } = useGenres();
   const { data: years } = useYears();
-  const hasFilters = Boolean(query || genre || year);
+  const qualities = useAlbumQualities();
+  const hasFilters = Boolean(query || genre || year || quality);
 
   return (
     <div className="mb-6 flex flex-wrap items-center gap-2.5">
@@ -56,57 +61,62 @@ export function FilterBar({
           placeholder={placeholder}
           aria-label={placeholder}
           autoComplete="off"
-          className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 transition-colors focus:border-accent-500/50 focus:bg-white/[0.07] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+          className="h-9 w-full rounded-full border border-white/10 bg-white/[0.04] px-4 text-sm text-zinc-100 placeholder:text-zinc-600 transition-colors focus:border-accent-500/50 focus:bg-white/[0.07] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
         />
       </div>
 
-      <div className="relative">
-        <SlidersHorizontal
-          size={13}
-          className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-600"
-        />
-        <select
-          value={sort}
-          onChange={(event) => onSortChange(event.target.value as SortKey)}
-          aria-label="Sort by"
-          className={selectClass}
-        >
-          {sortOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Dropdown
+        label="Sort by"
+        icon={<ArrowDownUp size={13} className="opacity-70" />}
+        value={sort}
+        onChange={onSortChange}
+        options={sortOptions.map((o) => ({ value: o.value, label: o.label }))}
+      />
 
-      <select
+      <Dropdown
+        label="Genre"
+        icon={<Tag size={13} className="opacity-70" />}
+        neutral=""
         value={genre}
-        onChange={(event) => onGenreChange(event.target.value)}
-        aria-label="Filter by genre"
-        className={selectClass}
-      >
-        <option value="">All genres</option>
-        {genres?.slice(0, 200).map((item) => (
-          <option key={item.name} value={item.name}>
-            {item.name} ({item.count})
-          </option>
-        ))}
-      </select>
+        onChange={onGenreChange}
+        options={[
+          { value: '', label: 'All genres' },
+          ...(genres ?? []).slice(0, 200).map((g) => ({ value: g.name, label: g.name, hint: formatNumber(g.count) })),
+        ]}
+      />
 
       {onYearChange && (
-        <select
-          value={year ?? ''}
-          onChange={(event) => onYearChange(event.target.value ? Number(event.target.value) : '')}
-          aria-label="Filter by year"
-          className={selectClass}
-        >
-          <option value="">All years</option>
-          {years?.map((item) => (
-            <option key={item.year} value={item.year}>
-              {item.year} ({item.count})
-            </option>
-          ))}
-        </select>
+        <Dropdown
+          label="Year"
+          icon={<Calendar size={13} className="opacity-70" />}
+          neutral=""
+          value={year === undefined || year === '' ? '' : String(year)}
+          onChange={(v) => onYearChange(v ? Number(v) : '')}
+          options={[
+            { value: '', label: 'All years' },
+            ...(years ?? []).map((y) => ({ value: String(y.year), label: String(y.year), hint: formatNumber(y.count) })),
+          ]}
+        />
+      )}
+
+      {onQualityChange && (qualities.data?.length ?? 0) > 0 && (
+        <Dropdown
+          label="Quality"
+          icon={<AudioWaveform size={13} className="opacity-70" />}
+          neutral=""
+          value={quality ?? ''}
+          onChange={onQualityChange}
+          options={[
+            { value: '', label: 'Any quality' },
+            ...(qualities.data ?? []).map((q, i, all) => ({
+              value: q.key,
+              label: q.label,
+              hint: formatNumber(q.count),
+              // Groups first, then the exact resolutions under their own heading.
+              group: i === 0 ? 'Format' : q.key.includes('-') && !all[i - 1]?.key.includes('-') ? 'Bit depth / sample rate' : undefined,
+            })),
+          ]}
+        />
       )}
 
       {hasFilters && (
@@ -116,8 +126,9 @@ export function FilterBar({
             onQueryChange('');
             onGenreChange('');
             onYearChange?.('');
+            onQualityChange?.('');
           }}
-          className="inline-flex items-center gap-1 rounded-xl border border-white/10 px-2.5 py-2 text-xs text-zinc-400 transition-colors hover:border-white/20 hover:text-zinc-200"
+          className="inline-flex h-9 items-center gap-1 rounded-full border border-white/10 px-3 text-xs font-semibold text-zinc-400 transition-colors hover:border-white/20 hover:text-zinc-200"
         >
           <X size={13} />
           Clear

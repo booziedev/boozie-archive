@@ -19,6 +19,7 @@ interface RawQuery {
   bpmMin?: string;
   bpmMax?: string;
   key?: string;
+  quality?: string;
 }
 
 function parseQuery(raw: RawQuery) {
@@ -41,6 +42,8 @@ function parseQuery(raw: RawQuery) {
     bpmMin: Number.isFinite(bpmMin) ? bpmMin : undefined,
     bpmMax: Number.isFinite(bpmMax) ? bpmMax : undefined,
     key: raw.key?.trim() || undefined,
+    // Only the known groups or a "<bits>-<hz>" pair; anything else is ignored.
+    quality: raw.quality && /^(lossless|lossy|hires|cd|\d{1,2}-\d{4,6})$/.test(raw.quality) ? raw.quality : undefined,
   };
 }
 
@@ -122,6 +125,9 @@ export const apiRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     const query = parseQuery(request.query as RawQuery);
     return library.listAlbums(query);
   });
+
+  /** Options for the albums page's quality filter, with counts. */
+  app.get('/albums/qualities', async () => library.albumQualities());
 
   app.get('/albums/:id', async (request, reply) => {
     const { id } = request.params as { id: string };

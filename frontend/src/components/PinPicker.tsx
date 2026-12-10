@@ -115,7 +115,7 @@ export function PinPicker({
                 {(lists.data?.playlists ?? []).map((p) =>
                   row(
                     { kind: 'playlist', id: p.id, name: p.name, subtitle: `${p.trackCount} tracks` },
-                    p.coverUrl ? <img src={p.coverUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" /> : iconTile('playlist'),
+                    p.coverUrl ? <img src={p.coverUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" /> : p.coverId ? <CoverImage id={p.coverId} name={p.name} size={128} rounded="rounded-lg" className="h-10 w-10 shrink-0" /> : iconTile('playlist'),
                   ),
                 )}
               </>

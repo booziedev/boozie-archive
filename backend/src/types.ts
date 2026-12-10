@@ -115,6 +115,13 @@ export interface Album {
   formats: string[];
   /** True when every track in the album is a lossless format. */
   lossless: boolean;
+  /**
+   * The album's best bit depth and sample rate (Hz) among its lossless
+   * tracks, worked out when the library loads (never stored). Null for a
+   * lossy album or one whose files don't say.
+   */
+  bitDepth?: number | null;
+  sampleRate?: number | null;
   /** Newest track mtime — powers the "recently added" rail. */
   addedAt: number;
   /** Album folder relative to MUSIC_ROOT (best-effort, for display/debug). */

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Disc3, Eye, EyeOff, GripVertical, Loader2, Minus, Music2, Plus, SlidersHorizontal, Trash2, Users } from 'lucide-react';
 
+import { Dropdown } from '../components/Dropdown';
 import { HomeSectionView, SECTION_BLURBS, SECTION_TITLES, sectionTitle } from '../components/HomeSections';
 import { ErrorState, ScanningState } from '../components/states';
 import { useGenres, useStats } from '../hooks/useLibrary';
@@ -189,17 +190,13 @@ function SectionControls({
       <GripVertical size={18} className="shrink-0 cursor-grab text-zinc-500" aria-hidden />
       <h2 className="min-w-0 flex-1 truncate text-base font-bold text-zinc-100">{sectionTitle(s)}</h2>
       {s.type === 'genre' && (
-        <label className="flex items-center gap-1 text-xs text-zinc-400">
-          <span className="sr-only">Genre</span>
-          <select
-            value={s.genre}
-            onChange={(e) => onPatch({ genre: e.target.value })}
-            className="rounded-full border border-white/10 bg-ink-850 px-2 py-1 text-xs text-zinc-200"
-          >
-            <option value="">Pick a genre…</option>
-            {(genres.data ?? []).map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}
-          </select>
-        </label>
+        <Dropdown
+          label="Genre"
+          neutral=""
+          value={s.genre}
+          onChange={(genre) => onPatch({ genre })}
+          options={[{ value: '', label: 'Pick a genre…' }, ...(genres.data ?? []).map((g) => ({ value: g.name, label: g.name, hint: g.count }))]}
+        />
       )}
       {!NO_VIEW.includes(s.type) && s.visible && (
         <>
