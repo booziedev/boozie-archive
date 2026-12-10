@@ -76,9 +76,6 @@ export function useGenres() {
 }
 
 /** Musical keys present in the library. Empty when nothing is tagged with one. */
-export function useKeys() {
-  return useQuery({ queryKey: ['keys'], queryFn: api.keys, staleTime: FIVE_MINUTES });
-}
 
 export function useYears() {
   return useQuery({ queryKey: ['years'], queryFn: api.years, staleTime: FIVE_MINUTES });
