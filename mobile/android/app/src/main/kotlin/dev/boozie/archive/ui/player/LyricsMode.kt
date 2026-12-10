@@ -93,6 +93,7 @@ import dev.boozie.archive.data.Track
 import dev.boozie.archive.playback.Playback
 import dev.boozie.archive.ui.components.Cover
 import dev.boozie.archive.ui.components.HeartButton
+import dev.boozie.archive.ui.components.QualityPill
 import dev.boozie.archive.ui.components.Sheets
 import dev.boozie.archive.ui.components.formatDuration
 import dev.boozie.archive.ui.components.isHiRes
@@ -244,22 +245,11 @@ private fun CenterNote(text: String) {
     }
 }
 
+/** The same quality pill as the artwork view ("Hi-Res · FLAC 24/96"), so both screens say the same thing. */
 @Composable
 private fun QualityBadge(track: Track) {
-    val label = when {
-        track.isRadio -> null
-        isHiRes(track) -> "Hi-Res Lossless"
-        track.lossless -> "Lossless"
-        else -> qualityLabel(track).ifBlank { null }
-    } ?: return
-    Row(
-        Modifier.clip(RoundedCornerShape(7.dp)).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.GraphicEq, null, tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium)
-    }
+    if (track.isRadio) return
+    QualityPill(track)
 }
 
 /** A hairline progress bar you can drag or tap, thickening while held. */
