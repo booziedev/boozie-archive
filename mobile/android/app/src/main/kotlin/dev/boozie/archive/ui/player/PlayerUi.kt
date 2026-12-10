@@ -312,7 +312,11 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             // title row
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(track.title.ifBlank { "Untitled" }, color = Color.White, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        track.title.ifBlank { "Untitled" }, color = Color.White, style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(enabled = track.albumId.isNotBlank()) { onClose(); nav.album(track.albumId) },
+                    )
                     Text(
                         track.artist.ifBlank { "Unknown artist" }, color = Zinc.c300, style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
