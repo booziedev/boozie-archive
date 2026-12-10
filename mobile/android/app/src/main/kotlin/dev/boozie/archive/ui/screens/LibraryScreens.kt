@@ -113,6 +113,11 @@ import dev.boozie.archive.ui.theme.Ink
 import dev.boozie.archive.ui.theme.LocalAccent
 import dev.boozie.archive.ui.theme.Zinc
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.CancellationException
 
 // ------------------------------------------------------------ paging
 
@@ -127,10 +132,19 @@ private class Pager<T>(val fetch: suspend (offset: Int) -> Page<T>) {
     suspend fun more() {
         if (loading || done) return
         loading = true
-        runCatching { fetch(items.size) }
-            .onSuccess { page -> items.addAll(page.items); total = page.total; error = null }
-            .onFailure { error = it.friendly(); if (total < 0) total = items.size }
-        loading = false
+        try {
+            val page = fetch(items.size)
+            items.addAll(page.items); total = page.total; error = null
+        } catch (e: CancellationException) {
+            // A cancelled load isn't a failure (the filter changed, or the screen
+            // went away). Swallowing it used to show "The coroutine scope left
+            // the composition" as an error and stop the list loading at all.
+            throw e
+        } catch (e: Throwable) {
+            error = e.friendly(); if (total < 0) total = items.size
+        } finally {
+            loading = false
+        }
     }
 }
 
@@ -142,7 +156,11 @@ private fun LoadMoreWhenNearEnd(state: LazyGridState, pager: Pager<*>) {
             last >= state.layoutInfo.totalItemsCount - 12
         }
     }
-    LaunchedEffect(near, pager.items.size) { if (near) pager.more() }
+    // One collector per pager, run one load at a time: restarting the effect on
+    // every scroll or page change cancelled loads that were still in flight.
+    LaunchedEffect(pager) {
+        snapshotFlow { near to pager.items.size }.collect { (isNear, _) -> if (isNear) pager.more() }
+    }
 }
 
 @Composable
@@ -175,16 +193,18 @@ private fun SortChips(options: List<Pair<String, String>>, selected: String, onS
 fun ArtistsScreen() {
     val nav = LocalNav.current
     var sort by rememberSaveable { mutableStateOf("name") }
-    val pager = remember(sort) { Pager { offset -> Api.artists(sort = sort, offset = offset) } }
+    var genre by rememberSaveable { mutableStateOf("") }
+    val pager = remember(sort, genre) { Pager { offset -> Api.artists(sort = sort, offset = offset, genre = genre.ifBlank { null }) } }
     val grid = rememberLazyGridState()
     LoadMoreWhenNearEnd(grid, pager)
     Column(Modifier.fillMaxSize()) {
         TopBar("Artists", back = false)
-        Row(Modifier.padding(horizontal = 12.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DropdownChip(
                 listOf(DropOption("name", "A–Z"), DropOption("recent", "Recently added"), DropOption("tracks", "Most tracks"), DropOption("random", "Shuffle")),
                 sort, { sort = it }, icon = Icons.AutoMirrored.Rounded.Sort,
             )
+            GenreDropdown(genre) { genre = it }
         }
         Spacer(Modifier.height(6.dp))
         LazyVerticalGrid(GridCells.Adaptive(118.dp), state = grid, contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 24.dp)) {
@@ -199,13 +219,16 @@ fun AlbumsScreen() {
     val nav = LocalNav.current
     var sort by rememberSaveable { mutableStateOf("recent") }
     var quality by rememberSaveable { mutableStateOf("") }
-    val pager = remember(sort, quality) { Pager { offset -> Api.albums(sort = sort, offset = offset, quality = quality.ifBlank { null }) } }
+    var genre by rememberSaveable { mutableStateOf("") }
+    val pager = remember(sort, quality, genre) {
+        Pager { offset -> Api.albums(sort = sort, offset = offset, genre = genre.ifBlank { null }, quality = quality.ifBlank { null }) }
+    }
     val qualities = rememberLoader("album-qualities") { Api.albumQualities() }
     val grid = rememberLazyGridState()
     LoadMoreWhenNearEnd(grid, pager)
     Column(Modifier.fillMaxSize()) {
         TopBar("Albums", back = false)
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DropdownChip(
                 listOf(DropOption("recent", "Recently added"), DropOption("name", "A–Z"), DropOption("year", "Year"), DropOption("random", "Shuffle")),
                 sort, { sort = it }, icon = Icons.AutoMirrored.Rounded.Sort,
@@ -225,6 +248,7 @@ fun AlbumsScreen() {
                 }
                 DropdownChip(options, quality, { quality = it }, neutral = "", icon = Icons.Rounded.GraphicEq)
             }
+            GenreDropdown(genre) { genre = it }
         }
         Spacer(Modifier.height(6.dp))
         LazyVerticalGrid(GridCells.Adaptive(150.dp), state = grid, contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 24.dp)) {
@@ -232,6 +256,18 @@ fun AlbumsScreen() {
             footer(pager)
         }
     }
+}
+
+/** Genre picker shared by the Artists and Albums tabs; hidden until genres load. */
+@Composable
+private fun GenreDropdown(selected: String, onSelect: (String) -> Unit) {
+    val genres = rememberLoader("genres") { Api.genres() }
+    val list = genres.data.orEmpty().filter { it.name.isNotBlank() }
+    if (list.isEmpty()) return
+    DropdownChip(
+        listOf(DropOption("", "Any genre")) + list.map { DropOption(it.name, it.name) },
+        selected, onSelect, neutral = "", icon = Icons.Rounded.Sell,
+    )
 }
 
 private fun androidx.compose.foundation.lazy.grid.LazyGridScope.footer(pager: Pager<*>) {

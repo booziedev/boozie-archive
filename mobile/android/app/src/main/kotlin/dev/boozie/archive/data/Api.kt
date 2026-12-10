@@ -41,8 +41,8 @@ object Api {
     suspend fun stats(): LibraryStats = Core.get("/api/stats")
     suspend fun recentAlbums(limit: Int = 18): List<Album> = Core.get("/api/recent${qs("limit" to limit)}")
 
-    suspend fun artists(sort: String = "name", offset: Int = 0, limit: Int = 60, q: String? = null): Page<Artist> =
-        Core.get("/api/artists${qs("sort" to sort, "limit" to limit, "offset" to offset, "q" to q)}")
+    suspend fun artists(sort: String = "name", offset: Int = 0, limit: Int = 60, q: String? = null, genre: String? = null): Page<Artist> =
+        Core.get("/api/artists${qs("sort" to sort, "limit" to limit, "offset" to offset, "q" to q, "genre" to genre)}")
 
     suspend fun artist(id: String): ArtistDetail = Core.get("/api/artists/${Core.enc(id)}")
 
