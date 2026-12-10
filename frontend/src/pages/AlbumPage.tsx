@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen, Download, ListPlus, Play, Shuffle } from 'lucide-r
 
 import { CoverImage } from '../components/CoverImage';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { PinButton } from '../components/PinButton';
 import { ShareButton } from '../components/ShareDialog';
 import { TrackRow } from '../components/TrackRow';
 import { ErrorState, TrackListSkeleton } from '../components/states';
@@ -186,6 +187,7 @@ export function AlbumPage() {
               </a>
             ))}
             <FavoriteButton kind="album" id={album.id} label={album.name} className={action} size={17} />
+            <PinButton pin={{ kind: 'album', id: album.id, name: album.name, subtitle: album.artistName }} className={action} />
             <ShareButton
               attachment={{
                 kind: 'album',

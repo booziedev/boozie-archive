@@ -25,6 +25,7 @@ import type {
   PlaybackHold,
   PendingProfile,
   PlayRecord,
+  Layout,
   NavidromeImportResult,
   NavidromePlaylist,
   Playlist,
@@ -619,6 +620,15 @@ export const navidrome = {
       ...credentials,
       playlistIds,
     }),
+};
+
+/** The member's own Home/Library layout, plus the Home sections the server works out. */
+export const home = {
+  layout: () => request<{ layout: Layout }>('/api/home/layout'),
+  saveLayout: (layout: Layout) => jsonRequest<{ layout: Layout }>('/api/home/layout', 'PUT', { layout }),
+  resetLayout: () => jsonRequest<{ layout: Layout }>('/api/home/layout', 'DELETE'),
+  rediscover: (limit = 12) => request<{ albums: Album[] }>(`/api/home/rediscover?limit=${limit}`),
+  onThisDay: (limit = 8) => request<{ plays: { track: Track; playedAt: string }[] }>(`/api/home/on-this-day?limit=${limit}`),
 };
 
 export const radio = {

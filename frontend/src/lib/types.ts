@@ -717,3 +717,54 @@ export interface NavidromeImportResult {
   truncated: boolean;
   error: string | null;
 }
+
+/* ----------------------------------------------------- Home & Library layout
+ * Mirrors backend/src/lib/home.ts. The server normalises every layout it
+ * stores or returns, so the client can trust the shape it gets back.
+ */
+export type HomeSectionType =
+  | 'resume' | 'tiles' | 'pinned' | 'friends' | 'recent' | 'jump' | 'wrapped'
+  | 'rediscover' | 'onthisday' | 'top' | 'genre' | 'random' | 'artists' | 'radio';
+export type PinKind = 'album' | 'playlist' | 'artist' | 'liked' | 'downloads' | 'radio' | 'recap' | 'genre';
+export type LibraryTab = 'all' | 'playlists' | 'liked' | 'downloads' | 'albums' | 'artists' | 'generated';
+export type SectionView = 'row' | 'grid' | 'list';
+export type SectionSize = 's' | 'm' | 'l';
+
+export interface Pin {
+  kind: PinKind;
+  id: string;
+  name: string;
+  subtitle: string;
+}
+
+export interface HomeSection {
+  id: string;
+  type: HomeSectionType;
+  visible: boolean;
+  view: SectionView;
+  size: SectionSize;
+  count: number;
+  genre: string;
+}
+
+export interface TabSettings {
+  view: 'grid' | 'list' | 'compact';
+  sort: 'recent' | 'name' | 'played' | 'added' | 'year';
+  hiRes: boolean;
+  downloaded: boolean;
+  genre: string;
+}
+
+export interface Layout {
+  v: 1;
+  home: { greeting: boolean; tiles: Pin[]; sections: HomeSection[] };
+  library: {
+    tabs: { key: LibraryTab; visible: boolean }[];
+    open: LibraryTab;
+    settings: Partial<Record<LibraryTab, TabSettings>>;
+    /** 0 small, 1 medium, 2 large. */
+    coverSize: number;
+    pinnedFirst: boolean;
+  };
+  pins: Pin[];
+}

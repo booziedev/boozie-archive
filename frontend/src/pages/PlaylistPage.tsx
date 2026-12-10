@@ -20,6 +20,7 @@ import { CoverImage } from '../components/CoverImage';
 import { PlaylistEditor } from '../components/PlaylistEditor';
 import { PlaylistMembers } from '../components/PlaylistMembers';
 import { SavePlaylistButton } from '../components/SavePlaylistButton';
+import { PinButton } from '../components/PinButton';
 import { ShareButton } from '../components/ShareDialog';
 import { EmptyState } from '../components/states';
 import { mediaUrl, playlists as api } from '../lib/api';
@@ -230,6 +231,7 @@ export function PlaylistPage() {
 
             {/* Somebody else's playlist: keep it, or stop keeping it. */}
             <SavePlaylistButton playlist={playlist} />
+            <PinButton pin={{ kind: 'playlist', id: playlist.id, name: playlist.name, subtitle: `${playlist.trackCount} tracks` }} />
 
             {playlist.kind !== 'manual' && (
               <button

@@ -129,7 +129,7 @@ export function defaultLayout(): Layout {
         section('rediscover', 'grid', 's', 8, false),
         section('onthisday', 'list', 'm', 5, false),
         section('top', 'row', 'm', 10, false),
-        section('random', 'row', 'm', 12, false),
+        section('random', 'grid', 'm', 12),
         section('artists', 'row', 'm', 12, false),
         section('radio', 'row', 'm', 8, false),
       ],
