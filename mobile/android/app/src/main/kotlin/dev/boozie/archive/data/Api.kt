@@ -49,8 +49,11 @@ object Api {
     suspend fun artistTracks(id: String, limit: Int = 500): Page<Track> =
         Core.get("/api/artists/${Core.enc(id)}/tracks${qs("limit" to limit)}")
 
-    suspend fun albums(sort: String = "recent", offset: Int = 0, limit: Int = 60, genre: String? = null): Page<Album> =
-        Core.get("/api/albums${qs("sort" to sort, "limit" to limit, "offset" to offset, "genre" to genre)}")
+    suspend fun albums(sort: String = "recent", offset: Int = 0, limit: Int = 60, genre: String? = null, quality: String? = null): Page<Album> =
+        Core.get("/api/albums${qs("sort" to sort, "limit" to limit, "offset" to offset, "genre" to genre, "quality" to quality)}")
+
+    /** The albums page's quality filter options, with counts. */
+    suspend fun albumQualities(): List<QualityOption> = Core.get("/api/albums/qualities")
 
     suspend fun album(id: String): AlbumDetail = Core.get("/api/albums/${Core.enc(id)}")
 

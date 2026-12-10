@@ -245,8 +245,9 @@ private fun Shell(offline: Boolean) {
                  * fell through to the page underneath and played whichever
                  * track row happened to be there.
                  */
+                // No backdrop of its own: dragging the player down shows the page beneath.
                 Box(
-                    Modifier.fillMaxSize().background(Color.Black)
+                    Modifier.fillMaxSize()
                         .pointerInput(Unit) { detectTapGestures { } },
                 ) { NowPlayingScreen(onClose = { playerOpen = false }) }
             }

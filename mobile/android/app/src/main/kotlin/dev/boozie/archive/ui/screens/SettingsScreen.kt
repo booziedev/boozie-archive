@@ -132,7 +132,8 @@ fun SettingsScreen() {
                     Modifier.fillMaxWidth().clickable { user?.username?.let(nav::profile) }.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Avatar(null, user?.username ?: "?", 48.dp)
+                    val me by dev.boozie.archive.data.Me.profile.collectAsState()
+                    Avatar(me?.avatarUrl, me?.name ?: user?.username ?: "?", 48.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(user?.username ?: "", color = Zinc.c100, style = MaterialTheme.typography.titleMedium)

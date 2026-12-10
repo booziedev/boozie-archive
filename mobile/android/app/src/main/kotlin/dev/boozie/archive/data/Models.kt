@@ -109,6 +109,9 @@ data class Album(
     val duration: Double = 0.0,
     val formats: List<String> = emptyList(),
     val lossless: Boolean = false,
+    /** Best bit depth / sample rate (Hz) among its lossless tracks; null when lossy or unknown. */
+    val bitDepth: Int? = null,
+    val sampleRate: Int? = null,
     val addedAt: Double = 0.0,
     val hasCover: Boolean = false,
     val booklets: List<String>? = null,
@@ -601,3 +604,6 @@ data class OnThisDayResponse(val plays: List<OnThisDayPlay> = emptyList())
 
 @Serializable
 data class GenreCount(val name: String = "", val count: Int = 0)
+
+@Serializable
+data class QualityOption(val key: String = "", val label: String = "", val count: Int = 0)

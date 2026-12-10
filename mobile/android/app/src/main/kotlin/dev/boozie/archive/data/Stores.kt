@@ -89,6 +89,7 @@ object Session {
     private fun signedOutLocally() {
         Core.native.clearSession()
         Hearts.clear()
+        Me.clear()
         _state.value = State.SignedOut
     }
 
@@ -97,6 +98,7 @@ object Session {
         Hearts.refresh()
         Downloads.refresh()
         LayoutStore.refresh()
+        Me.refresh()
         Social.start()
         AppScope.launch(Dispatchers.IO) { runCatching { Core.native.flushPendingPlays() } }
     }
@@ -274,4 +276,22 @@ object Social {
     fun setStatuses(map: Map<String, NowPlaying>) { _statuses.value = map }
 
     fun refreshBadges() { AppScope.launch { runCatching { Api.badges() }.onSuccess { _badges.value = it } } }
+}
+
+/**
+ * The signed-in member's own profile, for their avatar in the top bar and
+ * Settings. The session only knows the username; the picture lives on the
+ * profile.
+ */
+object Me {
+    private val _profile = MutableStateFlow<PublicProfile?>(null)
+    val profile: StateFlow<PublicProfile?> = _profile.asStateFlow()
+
+    fun refresh() {
+        AppScope.launch { runCatching { Api.myProfile() }.onSuccess { _profile.value = it } }
+    }
+
+    fun set(profile: PublicProfile) { _profile.value = profile }
+
+    fun clear() { _profile.value = null }
 }

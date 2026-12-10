@@ -1,6 +1,14 @@
 package dev.boozie.archive.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -228,19 +236,50 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     // Declared after, so it wins: back from lyrics returns to the artwork first.
     BackHandler(enabled = showLyrics) { showLyrics = false }
 
+    /*
+     * Swipe down to minimise, as well as the arrow. The whole sheet follows
+     * the finger; let go past a fifth of the screen (or flick) and it slides
+     * away, otherwise it springs back. Only the artwork view and the lyrics
+     * header take the gesture, so scrolling the lyrics never closes the player.
+     */
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var sheetHeight by remember { mutableIntStateOf(1) }
+    val dragState = rememberDraggableState { delta -> dragY = (dragY + delta).coerceAtLeast(0f) }
+    val swipeToClose = Modifier.draggable(
+        dragState,
+        Orientation.Vertical,
+        onDragStopped = { velocity ->
+            if (dragY > sheetHeight * 0.2f || velocity > 1600f) {
+                animate(dragY, sheetHeight.toFloat(), animationSpec = tween(200)) { v, _ -> dragY = v }
+                onClose()
+            } else {
+                animate(dragY, 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f)) { v, _ -> dragY = v }
+            }
+        },
+    )
+
     val colours = rememberCoverColours(track)
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier.fillMaxSize()
+            .onSizeChanged { sheetHeight = it.height.coerceAtLeast(1) }
+            .graphicsLayer {
+                translationY = dragY
+                val corner = (dragY / 6f).coerceAtMost(28.dp.toPx())
+                shape = RoundedCornerShape(corner)
+                clip = dragY > 0f
+            },
+    ) {
         DriftingBackground(colours)
         if (track == null) {
             LaunchedEffect(Unit) { onClose() }
             return@Box
         }
         if (showLyrics) {
-            LyricsMode(track, onExit = { showLyrics = false }, onQueue = { showQueue = true })
+            LyricsMode(track, onExit = { showLyrics = false }, onQueue = { showQueue = true }, headerModifier = swipeToClose)
             return@Box
         }
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp),
+            Modifier.fillMaxSize().then(swipeToClose).statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // header
@@ -291,7 +330,6 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             ) {
                 QualityPill(track)
                 if (s.local) Pill("Offline copy")
-                if (!track.isRadio) Pill("Direct play")
             }
             if (bitPerfect != null) {
                 Text(bitPerfect!!, color = accent.c300, style = MaterialTheme.typography.labelSmall, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))

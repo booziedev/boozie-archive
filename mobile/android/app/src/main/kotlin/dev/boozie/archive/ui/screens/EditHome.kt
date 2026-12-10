@@ -360,7 +360,10 @@ fun PinPickerSheet(title: String, selected: List<Pin>, allowFixed: Boolean, onDi
                 add(Pin("recap", "", "Your listening") to null)
                 add(Pin("radio", "", "Radio") to null)
             }
-            playlists.data.orEmpty().forEach { p -> add(Pin("playlist", p.id, p.name, "${p.trackCount} tracks") to Core.absolute(p.coverUrl)) }
+            playlists.data.orEmpty().forEach { p ->
+                // A playlist with no uploaded picture shows its collage cover.
+                add(Pin("playlist", p.id, p.name, "${p.trackCount} tracks") to (Core.absolute(p.coverUrl) ?: p.coverId?.let { Core.coverUrl(it, 128) }))
+            }
         } else {
             results?.albums?.forEach { a -> add(Pin("album", a.id, a.name, a.artistName) to null) }
             results?.artists?.forEach { a -> add(Pin("artist", a.id, a.name, "Artist") to null) }

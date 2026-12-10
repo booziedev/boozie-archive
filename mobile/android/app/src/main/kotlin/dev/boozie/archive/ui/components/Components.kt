@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -463,3 +468,90 @@ val ScreenPadding = PaddingValues(bottom = 24.dp)
 
 /** Scale-on-press feel for big tappable things. */
 fun Modifier.pressScale(pressed: Boolean): Modifier = scale(if (pressed) 0.97f else 1f)
+
+// ------------------------------------------------------------ dropdowns
+
+/** One option in a [DropdownChip]; `group` starts a new headed section. */
+data class DropOption(val key: String, val label: String, val hint: String = "", val group: String? = null)
+
+/**
+ * The archive's dropdown: a pill that opens a dark rounded menu. The pill takes
+ * the accent tint when it's set to anything but `neutral`, so an active filter
+ * shows at a glance — the site's Dropdown, in Compose.
+ */
+@Composable
+fun DropdownChip(
+    options: List<DropOption>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    neutral: String? = null,
+    icon: ImageVector? = null,
+) {
+    val accent = LocalAccent.current
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val current = options.firstOrNull { it.key == selected } ?: options.firstOrNull()
+    val tinted = neutral != null && selected != neutral
+    Box(modifier) {
+        Row(
+            Modifier.height(36.dp).clip(RoundedCornerShape(50))
+                .background(if (tinted) accent.c500.copy(alpha = 0.18f) else Color.White.copy(alpha = if (open) 0.09f else 0.05f))
+                .border(1.dp, if (tinted) accent.c500.copy(alpha = 0.45f) else Color.White.copy(alpha = if (open) 0.22f else 0.1f), RoundedCornerShape(50))
+                .clickable { open = true }
+                .padding(start = 12.dp, end = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, null, tint = if (tinted) accent.c200 else Zinc.c400, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                current?.label ?: "", color = if (tinted) accent.c200 else Zinc.c200,
+                style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                androidx.compose.material.icons.Icons.Rounded.KeyboardArrowDown, null,
+                tint = if (tinted) accent.c200 else Zinc.c400,
+                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = if (open) 180f else 0f },
+            )
+        }
+        androidx.compose.material3.DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = Ink.c850,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            modifier = Modifier.heightIn(max = 420.dp).widthIn(min = 200.dp),
+        ) {
+            options.forEachIndexed { i, o ->
+                if (o.group != null) {
+                    if (i > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = 0.05f))
+                    Text(
+                        o.group.uppercase(), color = Zinc.c500, style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+                val on = o.key == selected
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(o.label, color = if (on) accent.c300 else Zinc.c100, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
+                            if (o.hint.isNotBlank()) {
+                                Spacer(Modifier.width(16.dp))
+                                Text(o.hint, color = Zinc.c500, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    },
+                    leadingIcon = {
+                        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                            if (on) Icon(androidx.compose.material.icons.Icons.Rounded.Check, null, tint = accent.c300, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    onClick = { open = false; onSelect(o.key) },
+                    modifier = Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(12.dp)),
+                )
+            }
+        }
+    }
+}

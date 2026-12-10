@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
@@ -81,6 +83,8 @@ import dev.boozie.archive.data.friendly
 import dev.boozie.archive.ui.LocalNav
 import dev.boozie.archive.ui.Navigator
 import dev.boozie.archive.ui.components.Cover
+import dev.boozie.archive.ui.components.DropOption
+import dev.boozie.archive.ui.components.DropdownChip
 import dev.boozie.archive.ui.components.GhostButton
 import dev.boozie.archive.ui.components.MessageBox
 import dev.boozie.archive.ui.components.Sheets
@@ -205,8 +209,7 @@ private fun CollectionTab(tab: String, settings: TabSettings, coverSize: Int, pi
             else -> true
         }
     }.map { it.first }.filter { item ->
-        (!settings.hiRes || item.kind != "album" || item.lossless) &&
-            (settings.genre.isBlank() || item.kind != "album" || settings.genre in item.genres) &&
+        (settings.genre.isBlank() || item.kind != "album" || settings.genre in item.genres) &&
             (!settings.downloaded || item.kind != "album" || item.id in downloadedAlbums.data.orEmpty())
     }.let { list ->
         // The server lists playlists and favourites newest first already, so
@@ -222,31 +225,31 @@ private fun CollectionTab(tab: String, settings: TabSettings, coverSize: Int, pi
     val genres = fav.items.albums.flatMap { it.genres }.distinct().sorted()
 
     Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val sortOptions = buildList {
+            add(DropOption("recent", "Recently added")); add(DropOption("name", "A–Z"))
+            if (tab == "albums" || tab == "artists") add(DropOption("played", "Most played"))
+            if (tab == "albums") add(DropOption("year", "Year"))
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                val options = buildList {
-                    add("recent" to "Recent"); add("name" to "A–Z")
-                    if (tab == "albums" || tab == "artists") add("played" to "Most played")
-                    if (tab == "albums") add("year" to "Year")
-                }
-                val current = options.firstOrNull { it.first == settings.sort } ?: options.first()
-                FilterChip("${current.second} ▾", true) {
-                    val next = options[(options.indexOf(current) + 1) % options.size].first
-                    LayoutStore.setTabSettings(tab) { it.copy(sort = next) }
-                }
+                DropdownChip(
+                    sortOptions, sortOptions.firstOrNull { it.key == settings.sort }?.key ?: "recent",
+                    { key -> LayoutStore.setTabSettings(tab) { it.copy(sort = key) } },
+                    icon = Icons.AutoMirrored.Rounded.Sort,
+                )
             }
             if (tab == "albums" || tab == "all") {
-                item { FilterChip("Lossless only", settings.hiRes) { LayoutStore.setTabSettings(tab) { it.copy(hiRes = !it.hiRes) } } }
-                item { FilterChip("Downloaded", settings.downloaded) { LayoutStore.setTabSettings(tab) { it.copy(downloaded = !it.downloaded) } } }
                 if (genres.isNotEmpty()) {
                     item {
-                        FilterChip(settings.genre.ifBlank { "Genre" } + " ▾", settings.genre.isNotBlank()) {
-                            val i = genres.indexOf(settings.genre)
-                            val next = if (i + 1 >= genres.size) "" else genres[i + 1]
-                            LayoutStore.setTabSettings(tab) { it.copy(genre = next) }
-                        }
+                        DropdownChip(
+                            listOf(DropOption("", "Any genre")) + genres.map { DropOption(it, it) },
+                            settings.genre,
+                            { g -> LayoutStore.setTabSettings(tab) { it.copy(genre = g) } },
+                            neutral = "", icon = Icons.Rounded.Sell,
+                        )
                     }
                 }
+                item { FilterChip("Downloaded", settings.downloaded) { LayoutStore.setTabSettings(tab) { it.copy(downloaded = !it.downloaded) } } }
             }
         }
 
@@ -261,7 +264,7 @@ private fun CollectionTab(tab: String, settings: TabSettings, coverSize: Int, pi
 
         if (items.isEmpty() && playlists.data != null) {
             header()
-            MessageBox("Nothing here yet", if (settings.hiRes || settings.downloaded || settings.genre.isNotBlank()) "Try clearing the filters." else "Heart albums and artists, or make a playlist.", icon = Icons.Rounded.Album)
+            MessageBox("Nothing here yet", if (settings.downloaded || settings.genre.isNotBlank()) "Try clearing the filters." else "Heart albums and artists, or make a playlist.", icon = Icons.Rounded.Album)
         } else if (settings.view == "grid") {
             val min = when (coverSize) { 0 -> 110.dp; 2 -> 196.dp; else -> 148.dp }
             LazyVerticalGrid(GridCells.Adaptive(min), contentPadding = PaddingValues(10.dp, 0.dp, 10.dp, 24.dp)) {

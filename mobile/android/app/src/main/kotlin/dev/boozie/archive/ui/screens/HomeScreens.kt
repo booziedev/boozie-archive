@@ -122,7 +122,8 @@ fun HomeTopBar() {
             }
         }
         Box(Modifier.clip(CircleShape).clickable { nav.go(Routes.SETTINGS) }.padding(4.dp)) {
-            Avatar(null, user?.username ?: "?", size = 34.dp)
+            val me by dev.boozie.archive.data.Me.profile.collectAsState()
+            Avatar(me?.avatarUrl, me?.name ?: user?.username ?: "?", size = 34.dp)
         }
     }
 }

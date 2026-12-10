@@ -122,12 +122,26 @@ fun openPin(nav: Navigator, p: Pin) {
     }
 }
 
-fun pinEntry(nav: Navigator, p: Pin): HomeEntry {
+/** A pinned playlist's cover: its uploaded picture, else the collage the server picked. */
+data class ListCover(val url: String?, val coverId: String?)
+
+/**
+ * Pins keep only a playlist's id and name, so its cover comes from the
+ * member's playlists (the kept copy first, so it draws offline too).
+ */
+@Composable
+fun rememberPlaylistCovers(): Map<String, ListCover> {
+    val lists = rememberLoader("playlists", cached = { Core.cached<dev.boozie.archive.data.PlaylistsResponse>("/api/playlists")?.playlists }) { Api.playlists() }
+    return lists.data.orEmpty().associate { it.id to ListCover(Core.absolute(it.coverUrl), it.coverId) }
+}
+
+fun pinEntry(nav: Navigator, p: Pin, covers: Map<String, ListCover> = emptyMap()): HomeEntry {
     val art = p.kind == "album" || p.kind == "artist"
+    val list = if (p.kind == "playlist") covers[p.id]?.takeIf { it.url != null || it.coverId != null } else null
     return HomeEntry(
         key = "${p.kind}:${p.id}", title = p.name, subtitle = p.subtitle,
-        coverId = if (art) p.id else null, round = p.kind == "artist",
-        icon = if (art) null else pinIcon(p.kind), onClick = { openPin(nav, p) },
+        coverId = if (art) p.id else list?.coverId, url = list?.url, round = p.kind == "artist",
+        icon = if (art || list != null) null else pinIcon(p.kind), onClick = { openPin(nav, p) },
     )
 }
 
@@ -210,7 +224,10 @@ private fun sectionEntries(s: HomeSection): List<HomeEntry>? {
     val fav by Hearts.data.collectAsState()
     val statuses by Social.statuses.collectAsState()
     return when (s.type) {
-        "pinned" -> layout.pins.take(s.count).map { pinEntry(nav, it) }
+        "pinned" -> {
+            val covers = rememberPlaylistCovers()
+            layout.pins.take(s.count).map { pinEntry(nav, it, covers) }
+        }
         "artists" -> fav.items.artists.take(s.count).map { a ->
             HomeEntry(a.id, a.name, "${a.albumCount} albums", coverId = if (a.hasCover) a.id else null, round = true, icon = if (a.hasCover) null else Icons.Rounded.Person, onClick = { nav.artist(a.id) })
         }
@@ -311,6 +328,7 @@ private fun QuickTiles() {
     val nav = LocalNav.current
     val layout by LayoutStore.layout.collectAsState()
     val tiles = layout.home.tiles
+    val covers = rememberPlaylistCovers()
     if (tiles.isEmpty()) return
     val accent = LocalAccent.current
     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -324,8 +342,9 @@ private fun QuickTiles() {
                             .clickable { openPin(nav, t) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (t.kind == "album" || t.kind == "artist") {
-                            Cover(t.id, Modifier.size(56.dp), size = 128, shape = RoundedCornerShape(0.dp))
+                        val list = if (t.kind == "playlist") covers[t.id]?.takeIf { it.url != null || it.coverId != null } else null
+                        if (t.kind == "album" || t.kind == "artist" || list != null) {
+                            Cover(list?.coverId ?: t.id, Modifier.size(56.dp), size = 128, url = list?.url, shape = RoundedCornerShape(0.dp))
                         } else {
                             Box(Modifier.size(56.dp).background(Brush.linearGradient(listOf(accent.c500, accent.c700))), contentAlignment = Alignment.Center) {
                                 Icon(pinIcon(t.kind), null, tint = Color.White)

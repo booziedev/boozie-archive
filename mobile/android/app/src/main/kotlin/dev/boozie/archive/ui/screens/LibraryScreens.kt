@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Person
@@ -89,6 +91,8 @@ import dev.boozie.archive.ui.LocalNav
 import dev.boozie.archive.ui.components.AlbumCard
 import dev.boozie.archive.ui.components.ArtistCard
 import dev.boozie.archive.ui.components.CircleAction
+import dev.boozie.archive.ui.components.DropOption
+import dev.boozie.archive.ui.components.DropdownChip
 import dev.boozie.archive.ui.components.Cover
 import dev.boozie.archive.ui.components.GhostButton
 import dev.boozie.archive.ui.components.GlowButton
@@ -176,7 +180,12 @@ fun ArtistsScreen() {
     LoadMoreWhenNearEnd(grid, pager)
     Column(Modifier.fillMaxSize()) {
         TopBar("Artists", back = false)
-        SortChips(listOf("name" to "A–Z", "recent" to "Recently added", "tracks" to "Most tracks", "random" to "Shuffle"), sort) { sort = it }
+        Row(Modifier.padding(horizontal = 12.dp)) {
+            DropdownChip(
+                listOf(DropOption("name", "A–Z"), DropOption("recent", "Recently added"), DropOption("tracks", "Most tracks"), DropOption("random", "Shuffle")),
+                sort, { sort = it }, icon = Icons.AutoMirrored.Rounded.Sort,
+            )
+        }
         Spacer(Modifier.height(6.dp))
         LazyVerticalGrid(GridCells.Adaptive(118.dp), state = grid, contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 24.dp)) {
             items(pager.items, key = { it.id }) { a -> ArtistCard(a, { nav.artist(a.id) }) }
@@ -189,12 +198,34 @@ fun ArtistsScreen() {
 fun AlbumsScreen() {
     val nav = LocalNav.current
     var sort by rememberSaveable { mutableStateOf("recent") }
-    val pager = remember(sort) { Pager { offset -> Api.albums(sort = sort, offset = offset) } }
+    var quality by rememberSaveable { mutableStateOf("") }
+    val pager = remember(sort, quality) { Pager { offset -> Api.albums(sort = sort, offset = offset, quality = quality.ifBlank { null }) } }
+    val qualities = rememberLoader("album-qualities") { Api.albumQualities() }
     val grid = rememberLazyGridState()
     LoadMoreWhenNearEnd(grid, pager)
     Column(Modifier.fillMaxSize()) {
         TopBar("Albums", back = false)
-        SortChips(listOf("recent" to "Recently added", "name" to "A–Z", "year" to "Year", "random" to "Shuffle"), sort) { sort = it }
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DropdownChip(
+                listOf(DropOption("recent", "Recently added"), DropOption("name", "A–Z"), DropOption("year", "Year"), DropOption("random", "Shuffle")),
+                sort, { sort = it }, icon = Icons.AutoMirrored.Rounded.Sort,
+            )
+            val q = qualities.data.orEmpty()
+            if (q.isNotEmpty()) {
+                // Groups first (lossless, hi-res…), then every exact bit depth / sample rate.
+                val options = listOf(DropOption("", "Any quality")) + q.mapIndexed { i, o ->
+                    DropOption(
+                        o.key, o.label, "%,d".format(o.count),
+                        group = when {
+                            i == 0 -> "Format"
+                            "-" in o.key && (i == 0 || "-" !in q[i - 1].key) -> "Bit depth / sample rate"
+                            else -> null
+                        },
+                    )
+                }
+                DropdownChip(options, quality, { quality = it }, neutral = "", icon = Icons.Rounded.GraphicEq)
+            }
+        }
         Spacer(Modifier.height(6.dp))
         LazyVerticalGrid(GridCells.Adaptive(150.dp), state = grid, contentPadding = PaddingValues(10.dp, 4.dp, 10.dp, 24.dp)) {
             items(pager.items, key = { it.id }) { a -> AlbumCard(a, { nav.album(a.id) }) }

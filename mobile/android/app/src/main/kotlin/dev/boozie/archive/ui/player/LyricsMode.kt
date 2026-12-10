@@ -122,7 +122,7 @@ private val LineStyle = TextStyle(fontSize = 31.sp, lineHeight = 38.sp, fontWeig
  * timestamp to the next one's, capped so a long gap doesn't make it crawl.
  */
 @Composable
-fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit) {
+fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModifier: Modifier = Modifier) {
     val s by Playback.state.collectAsState()
     var controlsVisible by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -156,7 +156,7 @@ fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit) {
             .padding(horizontal = 24.dp),
     ) {
         // header
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().then(headerModifier).padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(
                 track.artId,
                 Modifier.size(56.dp).clickable(onClick = onExit),
