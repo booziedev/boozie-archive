@@ -73,6 +73,8 @@ import dev.boozie.archive.ui.components.SheetsHost
 import dev.boozie.archive.ui.player.MiniPlayer
 import dev.boozie.archive.ui.player.NowPlayingScreen
 import dev.boozie.archive.ui.screens.AlbumScreen
+import dev.boozie.archive.ui.screens.EditHomeScreen
+import dev.boozie.archive.ui.screens.GenreScreen
 import dev.boozie.archive.ui.screens.AlbumsScreen
 import dev.boozie.archive.ui.screens.ArtistScreen
 import dev.boozie.archive.ui.screens.ArtistsScreen
@@ -186,6 +188,8 @@ private fun Shell(offline: Boolean) {
                         composable(Routes.SEARCH) { SearchScreen() }
                         composable(Routes.RADIO) { RadioScreen() }
                         composable("recap") { RecapScreen() }
+                        composable("home/edit") { EditHomeScreen() }
+                        composable("genre/{name}") { GenreScreen(it.arguments?.getString("name") ?: "") }
                         composable(Routes.MESSAGES) { MessagesScreen() }
                         composable(Routes.SETTINGS) { SettingsScreen() }
                         composable(Routes.ALBUM) { AlbumScreen(it.arguments?.getString("id") ?: "") }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -111,7 +112,10 @@ fun HomeTopBar() {
             Spacer(Modifier.width(10.dp))
             Text("Search the archive", color = Zinc.c500, style = MaterialTheme.typography.bodyMedium)
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(4.dp))
+        IconButton(onClick = { nav.go("home/edit") }) {
+            Icon(Icons.Rounded.Tune, "Edit home", tint = LocalAccent.current.c300)
+        }
         IconButton(onClick = { nav.go(Routes.MESSAGES) }) {
             BadgedBox(badge = { if (badges.messages > 0) Badge(containerColor = LocalAccent.current.c500) { Text("${badges.messages}") } }) {
                 Icon(Icons.AutoMirrored.Rounded.Chat, "Messages", tint = Zinc.c200)
@@ -126,17 +130,14 @@ fun HomeTopBar() {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen() {
-    val nav = LocalNav.current
     val accent = LocalAccent.current
     val scope = rememberCoroutineScope()
-    val statuses by Social.statuses.collectAsState()
     val announcement by Session.announcement.collectAsState()
-    val recent = rememberLoader("recent", cached = { Core.cached<List<dev.boozie.archive.data.Album>>("/api/recent?limit=18") }) { Api.recentAlbums(18) }
-    val plays = rememberLoader("plays", cached = { Core.cached<dev.boozie.archive.data.PlaysResponse>("/api/history/recent?limit=30")?.plays }) { Api.recentPlays(30) }
-    val wrapped = rememberLoader("wrapped") { runCatching { Api.wrapped() }.getOrDefault(emptyList()) }
+    val layout by dev.boozie.archive.data.LayoutStore.layout.collectAsState()
     val stats = rememberLoader("stats", cached = { Core.cached<dev.boozie.archive.data.LibraryStats>("/api/stats") }) { Api.stats() }
-    val friends = rememberLoader("friends-home") { runCatching { Api.friends().friends }.getOrDefault(emptyList()) }
     var refreshing by remember { mutableStateOf(false) }
+    // Bumping this re-keys every section, so pull-to-refresh reloads them all.
+    var generation by remember { mutableStateOf(0) }
 
     val hour = remember { LocalTime.now().hour }
     val greeting = when (hour) { in 5..11 -> "Good morning"; in 12..17 -> "Good afternoon"; else -> "Good evening" }
@@ -147,17 +148,21 @@ fun HomeScreen() {
             isRefreshing = refreshing,
             onRefresh = {
                 refreshing = true
-                recent.reload(); plays.reload(); wrapped.reload(); stats.reload(); friends.reload()
+                generation++
+                stats.reload()
+                dev.boozie.archive.data.LayoutStore.refresh()
                 scope.launch { delay(700); refreshing = false }
             },
         ) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                item {
-                    Text(
-                        "$greeting, ${Session.user?.username ?: ""}".trimEnd(',', ' '),
-                        style = MaterialTheme.typography.headlineLarge, color = Zinc.c100,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
-                    )
+                if (layout.home.greeting) {
+                    item {
+                        Text(
+                            "$greeting, ${Session.user?.username ?: ""}".trimEnd(',', ' '),
+                            style = MaterialTheme.typography.headlineLarge, color = Zinc.c100,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+                        )
+                    }
                 }
                 Session.visibleAnnouncement(announcement)?.let { a ->
                     item {
@@ -173,85 +178,9 @@ fun HomeScreen() {
                         }
                     }
                 }
-                item {
-                    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QuickTile(Icons.Rounded.Favorite, "Liked songs", Modifier.weight(1f)) { nav.go("library?tab=liked") }
-                            QuickTile(Icons.Rounded.DownloadForOffline, "Downloads", Modifier.weight(1f)) { nav.go("library?tab=downloads") }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QuickTile(Icons.Rounded.BarChart, "Your listening", Modifier.weight(1f)) { nav.go("recap") }
-                            QuickTile(Icons.Rounded.Radio, "Radio", Modifier.weight(1f)) { nav.go(Routes.RADIO) }
-                        }
-                    }
+                layout.home.sections.filter { it.visible }.forEach { section ->
+                    item(key = "${section.id}-$generation") { HomeSectionBlock(section) }
                 }
-
-                // friends listening right now
-                val live = friends.data.orEmpty().mapNotNull { f -> (statuses[f.id] ?: f.listeningNow)?.let { f to it } }
-                    .filter { it.second.trackId.isNotBlank() }
-                if (live.isNotEmpty()) {
-                    item { SectionHeader("Friends listening") }
-                    item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(live, key = { it.first.id }) { (friend, now) ->
-                                Row(
-                                    Modifier.width(260.dp).clip(RoundedCornerShape(14.dp)).background(Ink.c800.copy(alpha = 0.7f))
-                                        .clickable { nav.profile(friend.username) }.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box {
-                                        Cover(now.coverId ?: now.albumId, Modifier.size(52.dp), size = 128)
-                                        Avatar(friend.avatarUrl, friend.name, 22.dp, Modifier.align(Alignment.BottomEnd))
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(friend.name, color = accent.c300, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                        Text(now.title, color = Zinc.c100, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            (if (now.source != "archive") "${now.source}: " else "") + now.artist,
-                                            color = Zinc.c400, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item { SectionHeader("Recently added") { Text("All albums", color = accent.c300, modifier = Modifier.clickable { nav.tab(Routes.ALBUMS) }) } }
-                item {
-                    val albums = recent.data
-                    if (albums == null) LoadingBox()
-                    else LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
-                        items(albums, key = { it.id }) { a -> AlbumCard(a, { nav.album(a.id) }, Modifier.width(156.dp)) }
-                    }
-                }
-
-                val w = wrapped.data.orEmpty()
-                if (w.isNotEmpty()) {
-                    item { SectionHeader("Made from your listening") }
-                    item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
-                            items(w, key = { it.playlist.id }) { item ->
-                                PlaylistCard(item.playlist, { nav.playlist(item.playlist.id) }, Modifier.width(156.dp))
-                            }
-                        }
-                    }
-                }
-
-                val recentPlays = plays.data.orEmpty().distinctBy { it.trackId }.take(8)
-                if (recentPlays.isNotEmpty()) {
-                    item { SectionHeader("Jump back in") }
-                    items(recentPlays, key = { "play-" + it.id }) { p ->
-                        val asTrack = Track(id = p.trackId, title = p.title, artist = p.artist, album = p.album ?: "", albumId = p.albumId ?: "")
-                        TrackRow(
-                            asTrack,
-                            onClick = { scope.launch { playById(p.trackId) } },
-                            onMore = { scope.launch { runCatching { Api.track(p.trackId).track }.onSuccess { Sheets.open(it) } } },
-                        )
-                    }
-                }
-
                 stats.data?.let { s ->
                     item {
                         Text(

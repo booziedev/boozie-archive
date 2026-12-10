@@ -211,4 +211,26 @@ object Api {
         }.toString()
         return Core.send<NavidromeImportResponse>("POST", "/api/navidrome/import", body).results
     }
+
+    // ---------------------------------------------------------------- home & library layout
+    /** Encodes every field, defaults too: the server should see the whole layout. */
+    private val layoutJson = kotlinx.serialization.json.Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+    suspend fun layout(): Layout = Core.get<LayoutEnvelope>("/api/home/layout").layout
+
+    suspend fun saveLayout(layout: Layout): Layout {
+        val body = """{"layout":${layoutJson.encodeToString(Layout.serializer(), layout)}}"""
+        return Core.send<LayoutEnvelope>("PUT", "/api/home/layout", body).layout
+    }
+
+    suspend fun resetLayout(): Layout = Core.send<LayoutEnvelope>("DELETE", "/api/home/layout").layout
+
+    suspend fun rediscover(limit: Int): List<Album> = Core.get<RediscoverResponse>("/api/home/rediscover?limit=$limit").albums
+
+    suspend fun onThisDay(limit: Int): List<OnThisDayPlay> = Core.get<OnThisDayResponse>("/api/home/on-this-day?limit=$limit").plays
+
+    suspend fun albumsByGenre(genre: String, limit: Int): List<Album> =
+        Core.get<Page<Album>>("/api/albums?genre=${Core.enc(genre)}&sort=random&limit=$limit").items
+
+    suspend fun genres(): List<GenreCount> = Core.get("/api/genres")
 }

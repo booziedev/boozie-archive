@@ -527,3 +527,77 @@ data class NavidromeImportResult(
 
 @Serializable
 data class NavidromeImportResponse(val results: List<NavidromeImportResult> = emptyList())
+
+// --------------------------------------------------------------- home & library layout
+// Mirrors backend/src/lib/home.ts. The server normalises every layout it
+// stores or returns, so unknown values never reach here from it.
+
+@Serializable
+data class Pin(
+    val kind: String = "album",
+    val id: String = "",
+    val name: String = "",
+    val subtitle: String = "",
+)
+
+@Serializable
+data class HomeSection(
+    val id: String = "",
+    val type: String = "",
+    val visible: Boolean = true,
+    val view: String = "row",
+    val size: String = "m",
+    val count: Int = 10,
+    val genre: String = "",
+)
+
+@Serializable
+data class TabSettings(
+    val view: String = "grid",
+    val sort: String = "recent",
+    val hiRes: Boolean = false,
+    val downloaded: Boolean = false,
+    val genre: String = "",
+)
+
+@Serializable
+data class LibraryTabEntry(val key: String = "", val visible: Boolean = true)
+
+@Serializable
+data class HomeLayout(
+    val greeting: Boolean = true,
+    val tiles: List<Pin> = emptyList(),
+    val sections: List<HomeSection> = emptyList(),
+)
+
+@Serializable
+data class LibraryLayout(
+    val tabs: List<LibraryTabEntry> = emptyList(),
+    val open: String = "all",
+    val settings: Map<String, TabSettings> = emptyMap(),
+    val coverSize: Int = 1,
+    val pinnedFirst: Boolean = true,
+)
+
+@Serializable
+data class Layout(
+    val v: Int = 1,
+    val home: HomeLayout = HomeLayout(),
+    val library: LibraryLayout = LibraryLayout(),
+    val pins: List<Pin> = emptyList(),
+)
+
+@Serializable
+data class LayoutEnvelope(val layout: Layout = Layout())
+
+@Serializable
+data class RediscoverResponse(val albums: List<Album> = emptyList())
+
+@Serializable
+data class OnThisDayPlay(val track: Track = Track(), val playedAt: String = "")
+
+@Serializable
+data class OnThisDayResponse(val plays: List<OnThisDayPlay> = emptyList())
+
+@Serializable
+data class GenreCount(val name: String = "", val count: Int = 0)

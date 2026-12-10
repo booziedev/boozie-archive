@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -253,8 +254,11 @@ private fun CollectionActions(
     tracks: List<Track>,
     heartKind: String? = null,
     heartId: String? = null,
+    pin: dev.boozie.archive.data.Pin? = null,
     extra: @Composable () -> Unit = {},
 ) {
+    val layout by dev.boozie.archive.data.LayoutStore.layout.collectAsState()
+    val pinned = pin != null && layout.pins.any { it.kind == pin.kind && it.id == pin.id }
     val downloaded by Downloads.ids.collectAsState()
     val progress by Downloads.progress.collectAsState()
     val all = tracks.isNotEmpty() && tracks.all { it.id in downloaded }
@@ -280,6 +284,16 @@ private fun CollectionActions(
             CircleAction(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue", { Playback.addToQueue(tracks) })
             if (heartKind != null && heartId != null) {
                 Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { HeartButton(heartKind, heartId) }
+            }
+            if (pin != null) {
+                CircleAction(
+                    Icons.Rounded.PushPin, if (pinned) "Unpin" else "Pin to Home and Library",
+                    onClick = {
+                        dev.boozie.archive.data.LayoutStore.togglePin(pin)
+                        Sheets.say(if (pinned) "Unpinned" else "Pinned to Home and Library")
+                    },
+                    tint = if (pinned) LocalAccent.current.c400 else Zinc.c200,
+                )
             }
             extra()
         }
@@ -321,7 +335,7 @@ fun AlbumScreen(id: String) {
                         d.album.genres.firstOrNull()?.let { Pill(it) }
                     }
                 }
-                item { CollectionActions(tracks, "album", d.album.id) }
+                item { CollectionActions(tracks, "album", d.album.id, pin = dev.boozie.archive.data.Pin("album", d.album.id, d.album.name, d.album.artistName)) }
                 var lastDisc: Int? = null
                 tracks.forEach { t ->
                     if (multiDisc && t.discNo != lastDisc) {
@@ -364,7 +378,7 @@ fun ArtistScreen(id: String) {
                         "${d.artist.albumCount} albums · ${d.artist.trackCount} tracks", round = true,
                     ) { d.artist.genres.take(2).forEach { Pill(it) } }
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) { CollectionActions(tracks, "artist", d.artist.id) }
+                item(span = { GridItemSpan(maxLineSpan) }) { CollectionActions(tracks, "artist", d.artist.id, pin = dev.boozie.archive.data.Pin("artist", d.artist.id, d.artist.name, "Artist")) }
                 if (tracks.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Tracks") }
                     items(tracks.take(5), key = { "t" + it.id }, span = { GridItemSpan(maxLineSpan) }) { t ->
@@ -384,84 +398,7 @@ fun ArtistScreen(id: String) {
 // ------------------------------------------------------------ library
 
 @Composable
-fun LibraryScreen(initialTab: String?) {
-    val tabs = listOf("playlists" to "Playlists", "liked" to "Liked songs", "albums" to "Albums", "artists" to "Artists", "downloads" to "Downloads")
-    var selected by rememberSaveable { mutableIntStateOf(tabs.indexOfFirst { it.first == initialTab }.coerceAtLeast(0)) }
-    val accent = LocalAccent.current
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Library", back = false)
-        ScrollableTabRow(
-            selectedTabIndex = selected, containerColor = Color.Transparent, edgePadding = 12.dp,
-            contentColor = Zinc.c100, divider = {},
-            indicator = { pos -> TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(pos[selected]), color = accent.c400) },
-        ) {
-            tabs.forEachIndexed { i, (_, label) ->
-                Tab(selected = i == selected, onClick = { selected = i }, text = { Text(label) }, selectedContentColor = Zinc.c100, unselectedContentColor = Zinc.c500)
-            }
-        }
-        when (tabs[selected].first) {
-            "playlists" -> PlaylistsTab()
-            "liked" -> LikedTab()
-            "albums" -> SavedAlbumsTab()
-            "artists" -> SavedArtistsTab()
-            else -> DownloadsTab()
-        }
-    }
-}
-
-@Composable
-private fun PlaylistsTab() {
-    val nav = LocalNav.current
-    val scope = rememberCoroutineScope()
-    val loader = rememberLoader("playlists", cached = { Core.cached<dev.boozie.archive.data.PlaylistsResponse>("/api/playlists")?.playlists }) { Api.playlists() }
-    var creating by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    // Shown only when the admin has set NAVIDROME_URL on the server.
-    val navidrome = rememberLoader("navidrome-enabled") { Api.navidromeEnabled() }
-    Loaded(loader) { list ->
-        LazyVerticalGrid(GridCells.Adaptive(150.dp), contentPadding = PaddingValues(10.dp, 10.dp, 10.dp, 24.dp)) {
-            if (navidrome.data == true) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    GhostButton("Import from Navidrome", Icons.Rounded.Download, { importing = true }, Modifier.fillMaxWidth().padding(6.dp))
-                }
-            }
-            item {
-                Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { creating = true }.padding(6.dp)) {
-                    Box(
-                        Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(10.dp))
-                            .background(Brush.linearGradient(listOf(LocalAccent.current.c500.copy(alpha = 0.3f), Ink.c800))),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(40.dp)) }
-                    Spacer(Modifier.height(8.dp))
-                    Text("New playlist", color = Zinc.c100, style = MaterialTheme.typography.titleSmall)
-                }
-            }
-            items(list, key = { it.id }) { p -> PlaylistCard(p, { nav.playlist(p.id) }) }
-        }
-    }
-    if (importing) NavidromeImportSheet(onDismiss = { importing = false }, onImported = { loader.reload() })
-    if (creating) {
-        AlertDialog(
-            onDismissRequest = { creating = false }, containerColor = Ink.c800,
-            title = { Text("New playlist") },
-            text = { BoozieField(name, { name = it.take(100) }, "Name") },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
-                    scope.launch {
-                        runCatching { Api.createPlaylist(name.trim(), null, "private") }
-                            .onSuccess { creating = false; name = ""; loader.reload(); nav.playlist(it.id) }
-                            .onFailure { Sheets.say(it.friendly()) }
-                    }
-                }) { Text("Create", color = LocalAccent.current.c300) }
-            },
-            dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel", color = Zinc.c400) } },
-        )
-    }
-}
-
-@Composable
-private fun LikedTab() {
+internal fun LikedTab() {
     val fav by Hearts.data.collectAsState()
     val playing by Playback.state.collectAsState()
     LaunchedEffect(Unit) { Hearts.refresh() }
@@ -476,29 +413,7 @@ private fun LikedTab() {
 }
 
 @Composable
-private fun SavedAlbumsTab() {
-    val nav = LocalNav.current
-    val fav by Hearts.data.collectAsState()
-    val albums = fav.items.albums.filter { it.id in fav.ids.album }
-    if (albums.isEmpty()) { MessageBox("No saved albums", "Heart an album to keep it here.", icon = Icons.Rounded.Favorite); return }
-    LazyVerticalGrid(GridCells.Adaptive(150.dp), contentPadding = PaddingValues(10.dp, 10.dp, 10.dp, 24.dp)) {
-        items(albums, key = { it.id }) { a: Album -> AlbumCard(a, { nav.album(a.id) }) }
-    }
-}
-
-@Composable
-private fun SavedArtistsTab() {
-    val nav = LocalNav.current
-    val fav by Hearts.data.collectAsState()
-    val artists = fav.items.artists.filter { it.id in fav.ids.artist }
-    if (artists.isEmpty()) { MessageBox("No saved artists", "Heart an artist to keep them here.", icon = Icons.Rounded.Favorite); return }
-    LazyVerticalGrid(GridCells.Adaptive(118.dp), contentPadding = PaddingValues(10.dp, 10.dp, 10.dp, 24.dp)) {
-        items(artists, key = { it.id }) { a: Artist -> ArtistCard(a, { nav.artist(a.id) }) }
-    }
-}
-
-@Composable
-private fun DownloadsTab() {
+internal fun DownloadsTab() {
     val ids by Downloads.ids.collectAsState()
     val bytes by Downloads.bytes.collectAsState()
     val progress by Downloads.progress.collectAsState()
@@ -596,7 +511,7 @@ fun PlaylistScreen(id: String) {
                     }
                 }
                 item {
-                    CollectionActions(playable, extra = {
+                    CollectionActions(playable, pin = dev.boozie.archive.data.Pin("playlist", p.id, p.name, "${p.trackCount} tracks"), extra = {
                         if (!p.isOwner) {
                             CircleAction(
                                 if (p.saved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd,

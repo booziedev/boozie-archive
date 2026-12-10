@@ -96,6 +96,7 @@ object Session {
         (state.value as? State.SignedIn)?.user?.let { if (it.id.isNotBlank()) remember(it) }
         Hearts.refresh()
         Downloads.refresh()
+        LayoutStore.refresh()
         Social.start()
         AppScope.launch(Dispatchers.IO) { runCatching { Core.native.flushPendingPlays() } }
     }
