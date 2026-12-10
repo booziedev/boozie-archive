@@ -838,4 +838,20 @@ export const migrations: Migration[] = [
         WHERE import_key IS NOT NULL;
     `,
   },
+  {
+    id: '021_user_layouts',
+    sql: /* sql */ `
+      /*
+       * Each member's own arrangement of Home and Library (lib/home.ts): one
+       * small JSON document, kept on the account so the site and the app show
+       * the same layout. Its own table rather than a column on users, because
+       * the session lookup reads the whole users row on every request.
+       */
+      CREATE TABLE IF NOT EXISTS user_layouts (
+        user_id    uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        layout     jsonb NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];
