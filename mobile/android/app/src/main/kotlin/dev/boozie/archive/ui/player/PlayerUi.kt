@@ -225,12 +225,18 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     var showLyrics by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
+    // Declared after, so it wins: back from lyrics returns to the artwork first.
+    BackHandler(enabled = showLyrics) { showLyrics = false }
 
     val colours = rememberCoverColours(track)
     Box(Modifier.fillMaxSize()) {
         DriftingBackground(colours)
         if (track == null) {
             LaunchedEffect(Unit) { onClose() }
+            return@Box
+        }
+        if (showLyrics) {
+            LyricsMode(track, onExit = { showLyrics = false }, onQueue = { showQueue = true })
             return@Box
         }
         Column(
@@ -256,16 +262,12 @@ fun NowPlayingScreen(onClose: () -> Unit) {
 
             // artwork or lyrics
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (showLyrics) {
-                    LyricsPanel(track, s.positionMs)
-                } else {
-                    val side = minOf(maxWidth, maxHeight - 16.dp)
-                    Cover(
-                        track.artId,
-                        Modifier.size(side).shadow(40.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black, spotColor = Color.Black),
-                        size = 640, shape = RoundedCornerShape(16.dp),
-                    )
-                }
+                val side = minOf(maxWidth, maxHeight - 16.dp)
+                Cover(
+                    track.artId,
+                    Modifier.size(side).shadow(40.dp, RoundedCornerShape(16.dp), ambientColor = Color.Black, spotColor = Color.Black),
+                    size = 640, shape = RoundedCornerShape(16.dp),
+                )
             }
 
             // title row
@@ -385,45 +387,6 @@ private fun SeekBar(positionMs: Long, durationMs: Long, live: Boolean) {
             Spacer(Modifier.weight(1f))
             Text(if (live) "LIVE" else formatDuration(durationMs / 1000.0), color = Zinc.c400, style = MaterialTheme.typography.labelMedium)
         }
-    }
-}
-
-@Composable
-private fun LyricsPanel(track: Track, positionMs: Long) {
-    val accent = LocalAccent.current
-    val lyrics by produceState<Lyrics?>(null, track.id) {
-        value = runCatching { Api.lyrics(track.id) }.getOrNull() ?: Lyrics(text = "")
-    }
-    val l = lyrics
-    when {
-        l == null -> CircularProgressIndicator(color = accent.c400, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
-        l.instrumental -> Text("Instrumental", color = Zinc.c300, style = MaterialTheme.typography.titleLarge)
-        l.synced.isNotEmpty() -> {
-            val listState = rememberLazyListState()
-            val seconds = positionMs / 1000.0
-            val active by remember(l, seconds) {
-                derivedStateOf { l.synced.indexOfLast { it.at <= seconds + 0.25 }.coerceAtLeast(0) }
-            }
-            LaunchedEffect(active) { listState.animateScrollToItem((active - 2).coerceAtLeast(0)) }
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 40.dp)) {
-                itemsIndexed(l.synced) { i, line ->
-                    Text(
-                        line.text.ifBlank { "♪" },
-                        color = when {
-                            i == active -> Color.White
-                            i < active -> Zinc.c400.copy(alpha = 0.6f)
-                            else -> Zinc.c400
-                        },
-                        fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 31.sp,
-                        modifier = Modifier.fillMaxWidth().clickable { Playback.seekTo((line.at * 1000).toLong()) }.padding(vertical = 8.dp),
-                    )
-                }
-            }
-        }
-        l.text.isNotBlank() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 24.dp)) {
-            item { Text(l.text, color = Zinc.c100, fontSize = 19.sp, fontWeight = FontWeight.Bold, lineHeight = 28.sp) }
-        }
-        else -> Text("No lyrics for this one.", color = Zinc.c400, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
     }
 }
 
