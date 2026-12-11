@@ -68,13 +68,14 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
     enabled: active,
   });
 
+  const { seek } = usePlayer();
   const seconds = usePosition(active && (query.data?.synced.length ?? 0) > 0);
   const lyrics = query.data;
   const synced = lyrics?.synced ?? [];
   const index = synced.length > 0 ? activeIndex(synced, seconds) : -1;
 
   const scroller = useRef<HTMLDivElement>(null);
-  const activeLine = useRef<HTMLParagraphElement>(null);
+  const activeLine = useRef<HTMLButtonElement>(null);
 
   /**
    * Puts the current line in the middle of the panel.
@@ -188,20 +189,23 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
           can still sit in the middle rather than pinned to an edge. */}
       <div className="mx-auto max-w-xl space-y-4 py-[40vh] text-center">
         {synced.map((line: LyricLine, i: number) => (
-          <p
+          // Each line is a button: clicking it jumps the song there, as in the app.
+          <button
+            type="button"
             key={`${line.at}-${i}`}
             ref={i === index ? activeLine : undefined}
             aria-current={i === index ? 'true' : undefined}
-            className={`text-balance text-xl font-semibold leading-snug transition-all duration-500 ease-vault sm:text-2xl ${
+            onClick={() => seek(line.at)}
+            className={`block w-full cursor-pointer rounded-xl px-2 py-0.5 text-balance text-xl font-semibold leading-snug transition-all duration-500 ease-vault sm:text-2xl ${
               i === index
                 ? 'scale-[1.02] text-white'
                 : i < index
-                  ? 'text-zinc-600'
-                  : 'text-zinc-500'
+                  ? 'text-zinc-600 hover:text-zinc-300'
+                  : 'text-zinc-500 hover:text-zinc-300'
             }`}
           >
             {line.text}
-          </p>
+          </button>
         ))}
         <Attribution source={lyrics.source} />
       </div>
