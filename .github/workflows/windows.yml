@@ -1,0 +1,88 @@
+name: Windows app
+
+on:
+  push:
+    branches: [claude/android-app]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/src-tauri/target
+          key: windows-cargo-${{ hashFiles('desktop/src-tauri/Cargo.toml') }}
+          restore-keys: windows-cargo-
+
+      - name: Set version
+        shell: pwsh
+        run: |
+          $v = "1.0.${{ github.run_number }}"
+          (Get-Content tauri.conf.json) -replace '"version": "1.0.0"', "`"version`": `"$v`"" | Set-Content tauri.conf.json
+          (Get-Content Cargo.toml) -replace '^version = "1.0.0"', "version = `"$v`"" | Set-Content Cargo.toml
+          "APP_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $exe = "target/release/boozie-archive-desktop.exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { Write-Error "The app exited on its own (code $($p.ExitCode))"; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          try {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$env:RUNNER_TEMP/shot.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $small = New-Object System.Drawing.Bitmap $bmp, ([int]($b.Width / 2)), ([int]($b.Height / 2))
+            $ms = New-Object System.IO.MemoryStream
+            $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Output "SHOT-BEGIN"
+            $s = [Convert]::ToBase64String($ms.ToArray())
+            for ($i = 0; $i -lt $s.Length; $i += 3000) { Write-Output $s.Substring($i, [Math]::Min(3000, $s.Length - $i)) }
+            Write-Output "SHOT-END"
+          } catch { Write-Output "No screenshot: $_" }
+          Stop-Process -Id $p.Id -Force
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item target/release/boozie-archive-desktop.exe "out/BoozieArchive-$env:APP_VERSION-portable.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BoozieArchive-windows
+          path: desktop/src-tauri/out/*.exe
+
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "desktop-v$env:APP_VERSION" (Get-ChildItem out/*.exe).FullName `
+            --target "${{ github.sha }}" --prerelease `
+            --title "Boozie Archive for Windows $env:APP_VERSION" `
+            --notes "Portable Windows app. Download the .exe and run it; no installer. Needs the WebView2 runtime, which Windows 10 and 11 already include."

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The local start screen only. The archive itself is a remote page and gets no access to the app.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
