@@ -113,6 +113,9 @@ import dev.boozie.archive.ui.theme.Ink
 import dev.boozie.archive.ui.theme.LocalAccent
 import dev.boozie.archive.ui.theme.Zinc
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Sell
@@ -281,6 +284,15 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.footer(pager: Pa
     }
 }
 
+@Composable
+private fun NoSearchMatches(query: String) {
+    Text(
+        "No songs match \u201c${query.trim()}\u201d",
+        color = Zinc.c400, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
+    )
+}
+
 /** The big header shared by album, artist and playlist pages. */
 @Composable
 private fun CollectionHeader(
@@ -381,13 +393,19 @@ fun AlbumScreen(id: String) {
     val nav = LocalNav.current
     val loader = rememberLoader(id, cached = { Core.cached<dev.boozie.archive.data.AlbumDetail>("/api/albums/${Core.enc(id)}") }) { Api.album(id) }
     val playing by Playback.state.collectAsState()
+    val list = rememberLazyListState()
+    val search = rememberTrackSearch(list)
     Column(Modifier.fillMaxSize()) {
-        TopBar("")
+        TopBar("") {
+            if (loader.data != null) IconButton(onClick = { search.show(focus = true) }) { Icon(Icons.Rounded.Search, "Search this album", tint = Zinc.c200) }
+        }
+        TrackSearchBar(search, "Search this album")
         Loaded(loader) { d ->
             val tracks = d.tracks
-            val multiDisc = tracks.mapNotNull { it.discNo }.distinct().size > 1
+            val shown = if (search.active) tracks.filter(search::matches) else tracks
+            val multiDisc = !search.active && tracks.mapNotNull { it.discNo }.distinct().size > 1
             val sample = tracks.maxByOrNull { (it.bitsPerSample ?: 0) * 1_000_000 + (it.sampleRate ?: 0) }
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.nestedScroll(search.connection)) {
                 item {
                     CollectionHeader(
                         d.album.id, d.album.name, d.album.artistName,
@@ -403,8 +421,9 @@ fun AlbumScreen(id: String) {
                     }
                 }
                 item { CollectionActions(tracks, "album", d.album.id, pin = dev.boozie.archive.data.Pin("album", d.album.id, d.album.name, d.album.artistName)) }
+                if (search.active && shown.isEmpty()) item { NoSearchMatches(search.query) }
                 var lastDisc: Int? = null
-                tracks.forEach { t ->
+                shown.forEach { t ->
                     if (multiDisc && t.discNo != lastDisc) {
                         lastDisc = t.discNo
                         item(key = "disc-${t.discNo}") {
@@ -553,16 +572,23 @@ fun PlaylistScreen(id: String) {
     val playing by Playback.state.collectAsState()
     var editing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val search = rememberTrackSearch(list)
     Column(Modifier.fillMaxSize()) {
         TopBar("") {
             val p = loader.data?.playlist
+            if (p != null) IconButton(onClick = { search.show(focus = true) }) { Icon(Icons.Rounded.Search, "Search this playlist", tint = Zinc.c200) }
             if (p?.canEdit == true) IconButton(onClick = { editing = true }) { Icon(Icons.Rounded.Edit, "Edit", tint = Zinc.c200) }
             if (p?.isOwner == true && p.kind == "manual") IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete", tint = Zinc.c400) }
         }
+        TrackSearchBar(search, "Search this playlist")
         Loaded(loader) { d ->
             val p = d.playlist
             val playable = d.entries.mapNotNull { it.track }
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            val shownEntries = if (!search.active) d.entries else d.entries.filter { e ->
+                search.matches(e.track ?: Track(id = e.trackId, title = e.title, artist = e.artist, album = e.album ?: ""))
+            }
+            LazyColumn(state = list, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.nestedScroll(search.connection)) {
                 item {
                     CollectionHeader(
                         p.coverId, p.name, p.ownerDisplayName ?: p.ownerUsername,
@@ -596,7 +622,8 @@ fun PlaylistScreen(id: String) {
                     })
                 }
                 if (d.entries.isEmpty()) item { MessageBox("This playlist is empty", "Add tracks from any track's menu.", icon = Icons.AutoMirrored.Rounded.QueueMusic) }
-                items(d.entries, key = { "${it.position}-${it.trackId}" }) { e ->
+                if (search.active && shownEntries.isEmpty()) item { NoSearchMatches(search.query) }
+                items(shownEntries, key = { "${it.position}-${it.trackId}" }) { e ->
                     val t = e.track ?: Track(id = e.trackId, title = e.title, artist = e.artist, album = e.album ?: "", albumId = e.albumId ?: "", duration = e.duration)
                     TrackRow(
                         t,

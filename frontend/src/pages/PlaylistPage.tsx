@@ -23,6 +23,7 @@ import { SavePlaylistButton } from '../components/SavePlaylistButton';
 import { PinButton } from '../components/PinButton';
 import { ShareButton } from '../components/ShareDialog';
 import { EmptyState } from '../components/states';
+import { TrackFilter, matchesFilter } from '../components/TrackFilter';
 import { mediaUrl, playlists as api } from '../lib/api';
 import { formatBytes, formatDuration, formatRuntime } from '../lib/format';
 import { usePlayer } from '../context/PlayerContext';
@@ -40,6 +41,10 @@ export function PlaylistPage() {
   const { current, isPlaying, playTracks, toggle } = usePlayer();
   const [editing, setEditing] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  // The song search belongs to one page: moving to another one starts empty.
+  const [search, setSearch] = useState({ id, text: '' });
+  const filter = search.id === id ? search.text : '';
+  const setFilter = (text: string) => setSearch({ id, text });
 
   const query = useQuery({
     queryKey: ['playlist', id],
@@ -280,8 +285,16 @@ export function PlaylistPage() {
           }
         />
       ) : (
+        <>
+        {entries.length > 1 && <TrackFilter value={filter} onChange={setFilter} placeholder="Search this playlist" />}
         <div className="surface divide-y divide-white/[0.03] p-1.5">
+          {filter && !entries.some((entry) => matchesFilter(filter, entry.title, entry.artist, entry.album)) && (
+            <p className="px-4 py-8 text-center text-sm text-zinc-500">No songs match “{filter.trim()}”.</p>
+          )}
           {entries.map((entry, index) => {
+            // Filtered rows keep their real position, so the numbers and the
+            // move buttons still refer to the playlist's actual order.
+            if (filter && !matchesFilter(filter, entry.title, entry.artist, entry.album)) return null;
             const isCurrent = entry.track && current?.id === entry.track.id;
             return (
               <div
@@ -328,7 +341,9 @@ export function PlaylistPage() {
                 </div>
 
                 <div className="flex items-center gap-1">
-                  {playlist.canEdit && (
+                  {/* Reordering is hidden while searching: "up one" among the
+                      matches isn't "up one" in the playlist. */}
+                  {playlist.canEdit && !filter && (
                     <div className="flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100">
                       <button
                         type="button"
@@ -367,6 +382,7 @@ export function PlaylistPage() {
             );
           })}
         </div>
+        </>
       )}
 
       {membersOpen && <PlaylistMembers playlist={playlist} onClose={() => setMembersOpen(false)} />}
