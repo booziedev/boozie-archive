@@ -3,6 +3,7 @@ import {
   ListMusic,
   Maximize2,
   MicVocal,
+  AudioWaveform,
   Loader2,
   Lock,
   Pause,
@@ -23,6 +24,7 @@ import { FavoriteButton } from './FavoriteButton';
 import { SaveTrackButton } from './SaveTrackButton';
 import { ListenAlongPeers } from './ListenAlongPeers';
 import { NowPlayingScreen } from './NowPlayingScreen';
+import { ensureTap, nextVizMode, setVizMode, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
 import type { NowPlayingView } from './NowPlayingScreen';
 import { SleepTimer } from './SleepTimer';
 import { QueuePanel } from './QueuePanel';
@@ -53,6 +55,7 @@ export function Player() {
    */
   const [view, setView] = useState<NowPlayingView | null>(null);
   const [wantFullscreen, setWantFullscreen] = useState(false);
+  const vizMode = useVizMode();
 
   const open = (next: NowPlayingView, fullscreen = false) => {
     setWantFullscreen(fullscreen);
@@ -332,6 +335,25 @@ export function Player() {
                 can go in neither. */}
             {!live && <SaveTrackButton trackId={current.id} title={current.title} size={17} />}
             <SleepTimer />
+            {/* The visualizer: opens, then cycles its modes, then closes. Computers only. */}
+            {visualizerSupported() && (
+              <button
+                type="button"
+                onClick={() => {
+                  // Inside the click, so the audio context starts running.
+                  ensureTap(player.getDecks());
+                  if (view !== 'viz') return open('viz');
+                  const next = nextVizMode(vizMode);
+                  if (next) setVizMode(next);
+                  else setView(null);
+                }}
+                aria-label={view === 'viz' ? 'Next visualizer' : 'Visualizer'}
+                title={view === 'viz' ? `Visualizer: ${vizLabel(vizMode)} (click for the next one)` : 'Visualizer'}
+                className={`icon-btn ${view === 'viz' ? 'text-accent-400' : ''}`}
+              >
+                <AudioWaveform size={19} />
+              </button>
+            )}
             {/* Radio has no lyrics to look up, and nothing to look them up by. */}
             {!live && (
               <button

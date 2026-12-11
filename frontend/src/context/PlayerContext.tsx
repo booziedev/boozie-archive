@@ -144,6 +144,11 @@ export interface PlayerContextValue extends Playback {
   skipBy: (seconds: number) => void;
   /** The element's own position, which never lags behind React state. */
   getPosition: () => number;
+  /**
+   * Both audio elements, for the visualizer's tap (lib/visualizer.ts) and
+   * nothing else: playback itself must only ever be driven from in here.
+   */
+  getDecks: () => HTMLAudioElement[];
 
   /** Per-device playback settings: crossfade, gapless, speed. */
   audio: AudioSettings;
@@ -1122,6 +1127,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const getPosition = useCallback(() => audioRef.current?.currentTime ?? 0, []);
+  const getDecks = useCallback(() => decksRef.current, []);
 
   const skipBy = useCallback(
     (seconds: number) => {
@@ -1293,6 +1299,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       seek,
       skipBy,
       getPosition,
+      getDecks,
       audio,
       setAudio,
       sleepTimerMinutes: sleepUntil === null ? null : Math.ceil((sleepUntil - Date.now()) / 60_000),
@@ -1317,6 +1324,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       enqueue,
       error,
       getPosition,
+      getDecks,
       isLoading,
       isPlaying,
       jumpTo,

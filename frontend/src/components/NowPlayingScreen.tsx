@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, Disc3, ListMusic, Maximize2, MicVocal, Minimize2 } from 'lucide-react';
+import { AudioWaveform, ChevronDown, Disc3, ListMusic, Maximize2, MicVocal, Minimize2 } from 'lucide-react';
 
 import { LyricsView } from './LyricsView';
+import { Visualizer } from './Visualizer';
+import { usePlayer } from '../context/PlayerContext';
+import { ensureTap, nextVizMode, setVizMode, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
 import { mediaUrl } from '../lib/api';
 import { qualityLabel } from '../lib/format';
 import { usePalette } from '../lib/palette';
@@ -24,7 +27,7 @@ import type { Track } from '../lib/types';
  * so there is nothing to fall back *to*; it simply stays dark.
  */
 
-export type NowPlayingView = 'art' | 'lyrics';
+export type NowPlayingView = 'art' | 'lyrics' | 'viz';
 
 interface NowPlayingScreenProps {
   /** Null when closed. Opening in 'lyrics' is what the bar's lyrics button does. */
@@ -154,6 +157,23 @@ export function NowPlayingScreen({
   }, [open, onClose]);
 
   const lyrics = view === 'lyrics';
+  const viz = view === 'viz';
+  const vizMode = useVizMode();
+  const { getDecks } = usePlayer();
+  const canVisualize = visualizerSupported();
+
+  /**
+   * One button: opens the visualizer, then each press moves to the next mode,
+   * and after the last it goes back to the artwork. The tap is made here, in
+   * the click itself, because the audio context has to start inside a gesture.
+   */
+  const cycleVisualizer = () => {
+    ensureTap(getDecks());
+    if (!viz) return onChangeView('viz');
+    const next = nextVizMode(vizMode);
+    if (next) setVizMode(next);
+    else onChangeView('art');
+  };
   const controls = useMeasuredHeight();
   const header = useMeasuredHeight();
 
@@ -224,10 +244,22 @@ export function NowPlayingScreen({
         </button>
 
         <span className="min-w-0 truncate text-center text-[11px] font-semibold uppercase tracking-[0.2em] text-zinc-400">
-          {lyrics ? 'Lyrics' : 'Now playing'}
+          {lyrics ? 'Lyrics' : viz ? `Visualizer · ${vizLabel(vizMode)}` : 'Now playing'}
         </span>
 
         <div className="flex items-center gap-1 justify-self-end">
+          {canVisualize && (
+            <button
+              type="button"
+              onClick={cycleVisualizer}
+              aria-pressed={viz}
+              title={viz ? 'Next visualizer' : 'Visualizer'}
+              aria-label={viz ? 'Next visualizer' : 'Visualizer'}
+              className={`icon-btn ${viz ? 'text-accent-400' : ''}`}
+            >
+              <AudioWaveform size={19} />
+            </button>
+          )}
           {!live && (
             <button
               type="button"
@@ -260,6 +292,8 @@ export function NowPlayingScreen({
       <div className="relative flex min-h-0 flex-1 flex-col">
         {lyrics ? (
           <LyricsView track={track} active={open && lyrics} />
+        ) : viz ? (
+          <Visualizer track={track} active={open && viz} />
         ) : (
           <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-2">
             {/*
@@ -312,7 +346,7 @@ export function NowPlayingScreen({
               )}
               {/* The pills are reference, not control, so they are what gives
                   way when a rotated phone needs the room for the cover. */}
-              {!lyrics && (
+              {!lyrics && !viz && (
                 <div className="short:hidden flex items-center justify-center gap-2 pt-1">
                   <span className="pill">{live ? (track.codec ?? 'Live') : qualityLabel(track)}</span>
                   {!live && track.year && <span className="pill">{track.year}</span>}
