@@ -1,7 +1,6 @@
 package dev.boozie.archive.ui.player
 
 import android.graphics.Bitmap
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -258,7 +257,7 @@ fun VisualizerMode(track: Track, onExit: () -> Unit, headerModifier: Modifier = 
                     size = 512, shape = CircleShape,
                 )
             }
-            AnimatedVisibility(showLabel, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) {
+            androidx.compose.animation.AnimatedVisibility(showLabel, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp), enter = fadeIn(), exit = fadeOut()) {
                 Text(
                     mode.label.uppercase(),
                     color = Color.White, style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.sp),
