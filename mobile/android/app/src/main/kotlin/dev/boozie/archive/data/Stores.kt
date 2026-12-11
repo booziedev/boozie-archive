@@ -1,5 +1,6 @@
 package dev.boozie.archive.data
 
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,7 +15,13 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 
 /** One scope for app-lifetime work (stores, polling, playback glue). */
-val AppScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+/*
+ * A failed background job (a sync, a play report) must never close the app,
+ * so failures are recorded in the crash log instead of going uncaught.
+ */
+val AppScope = CoroutineScope(
+    SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> CrashLog.caught(e) },
+)
 
 /** Who is signed in, and the archive's own state. */
 object Session {

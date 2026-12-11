@@ -23,6 +23,7 @@ class BoozieApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        dev.boozie.archive.data.CrashLog.init(this)
         Prefs.init(this)
         Core.init(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

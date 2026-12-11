@@ -47,6 +47,9 @@ import dev.boozie.archive.BuildConfig
 import dev.boozie.archive.data.Api
 import dev.boozie.archive.data.Core
 import dev.boozie.archive.data.Downloads
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
+import dev.boozie.archive.data.CrashLog
 import dev.boozie.archive.data.Prefs
 import dev.boozie.archive.data.Session
 import dev.boozie.archive.data.friendly
@@ -206,6 +209,26 @@ fun SettingsScreen() {
                     }
                     ChoiceRow("Who can listen along", listOf("everyone" to "Everyone", "friends" to "Friends", "nobody" to "Nobody"), pv.listenAlongVisibility) { v ->
                         scope.launch { runCatching { Api.setPrivacy(listenAlong = v) }.onSuccess { privacy.set(it) }.onFailure { Sheets.say(it.friendly()) } }
+                    }
+                }
+            }
+
+            val crash by CrashLog.report.collectAsState()
+            crash?.let { report ->
+                val clipboard = LocalClipboardManager.current
+                Section("Last crash report") {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(report.lineSequence().take(2).joinToString("\n"), color = Zinc.c300, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Kept only on this phone. Copy it and send it over if something broke.",
+                            color = Zinc.c500, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
+                        )
+                        Row(Modifier.padding(top = 4.dp)) {
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(report)); Sheets.say("Crash report copied") }) {
+                                Text("Copy", color = LocalAccent.current.c300)
+                            }
+                            TextButton(onClick = { CrashLog.clear() }) { Text("Clear", color = Zinc.c400) }
+                        }
                     }
                 }
             }

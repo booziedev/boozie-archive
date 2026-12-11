@@ -251,14 +251,14 @@ object Playback {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-            AppScope.launch(Core.serial) { Core.native.playEnd(completed) }
+            AppScope.launch(Core.serial) { runCatching { Core.native.playEnd(completed) } }
             MediaItems.trackOf(mediaItem)?.let { onTrackStarted(it) }
             saveQueue()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
-                AppScope.launch(Core.serial) { Core.native.playEnd(true) }
+                AppScope.launch(Core.serial) { runCatching { Core.native.playEnd(true) } }
             }
         }
 
@@ -282,7 +282,7 @@ object Playback {
 
     private fun onTrackStarted(track: Track) {
         val json = Core.json.encodeToString(track)
-        AppScope.launch(Core.serial) { Core.native.playBegin(json) }
+        AppScope.launch(Core.serial) { runCatching { Core.native.playBegin(json) } }
         _state.update { it.copy(error = null) }
         applyVolume()
         applyBitPerfect()
@@ -340,7 +340,7 @@ object Playback {
                 if (c.isPlaying) {
                     val pos = c.currentPosition / 1000.0
                     val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 }?.div(1000.0) ?: 0.0
-                    launch(Core.serial) { Core.native.playTick(pos, dur) }
+                    launch(Core.serial) { runCatching { Core.native.playTick(pos, dur) } }
                 }
                 if (holdActive() && c.isPlaying) c.pause()
             }
