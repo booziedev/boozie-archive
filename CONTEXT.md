@@ -241,6 +241,10 @@ URL comes from `VITE_API_BASE_URL`, can be overridden at runtime in Settings (lo
   the click handler.
 - **No Web Audio graph.** `createMediaElementSource` silenced playback on iPhones permanently and was
   removed (EQ and loudness went with it). Levels use `element.volume` (`lib/crossfade.ts`).
+  **One owner-approved exception:** the visualizer's tap (`lib/visualizer.ts`). It runs only on
+  computers (`visualizerSupported()`: never iOS/iPadOS or a phone browser), is created only inside a
+  click on a visualizer button, and resumes its context whenever a deck plays. Don't widen that gate,
+  create the tap outside a gesture, or hang processing (EQ, gain) on its graph.
 - The Media Session API drives the lock screen. The queue, order and position are one atomic state object.
 - **A play counts** after min(4 min, 50% of the duration) of *continuous* listening. Time is accumulated
   from `timeupdate` deltas, and gaps over 2 s count as seeks. Radio (`rd_`) is never logged.
@@ -392,3 +396,14 @@ A native client for this API — not Navidrome/Subsonic — so tags read exactly
 - **CI**: `.github/workflows/android.yml` tests the core, builds the APK, smoke-tests it on an emulator,
   and publishes a pre-release on the branch. The root `.gitignore`'s `data/` rule is overridden for the
   app's `data` package in `mobile/android/.gitignore`.
+- **Visualizer**: `playback/AudioTap.kt` wraps the audio sink and only reads decoded buffers (a
+  duplicate, never modified), filed by presentation time and read at the sink's playback position.
+  Float output and bit-perfect mode are unaffected. Modes match the site (`ui/player/VisualizerMode.kt`).
+
+## 14. Windows app (`desktop/`)
+
+A Tauri 2 (Rust) window that loads the archive itself, so it is the site. Only the local start screen
+(`desktop/ui`) can call the app's commands; the remote archive gets no IPC. Navigation is locked to the
+saved server's origin, and anything else opens in the default browser. It closes to the tray. CI is
+`.github/workflows/windows.yml`: tests, a release build, a smoke test against a stand-in server, and a
+pre-release with the portable `.exe`. Site changes reach it without a new build.
