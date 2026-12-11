@@ -116,6 +116,11 @@ export const config = {
   scanOnStart: bool('SCAN_ON_START', true),
   /** Periodic rescan interval in minutes. 0 disables the timer. */
   scanIntervalMinutes: int('SCAN_INTERVAL_MINUTES', 360),
+  /**
+   * Rescan shortly after anything in MUSIC_ROOT changes (new albums, retags,
+   * an .lrc dropped in). See lib/watcher.ts. The interval above stays as a net.
+   */
+  watchMusicRoot: bool('WATCH_MUSIC_ROOT', true),
   /** Number of files parsed in parallel. Keep modest on a Pi's SD/SSD. */
   scanConcurrency: int('SCAN_CONCURRENCY', Math.max(2, Math.min(8, os.cpus().length))),
 

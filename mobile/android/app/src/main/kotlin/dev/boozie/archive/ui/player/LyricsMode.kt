@@ -135,8 +135,17 @@ fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModi
         }
     }
 
+    /*
+     * Fetched, then re-checked every 20 s while this screen is open: an .lrc
+     * added to the music folder mid-song turns static lyrics into synced ones
+     * without leaving the screen. A failed re-check keeps what's shown.
+     */
     val lyrics by produceState<Lyrics?>(null, track.id) {
         value = runCatching { Api.lyrics(track.id) }.getOrNull() ?: Lyrics(text = "")
+        while (true) {
+            delay(20_000)
+            runCatching { Api.lyrics(track.id) }.onSuccess { fresh -> if (fresh != value) value = fresh }
+        }
     }
 
     Column(

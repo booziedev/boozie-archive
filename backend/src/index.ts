@@ -9,6 +9,7 @@ import fastifyStatic from '@fastify/static';
 
 import { config } from './config.js';
 import { library } from './lib/library.js';
+import { startLibraryWatcher } from './lib/watcher.js';
 import { assertDatabaseReachable, closePool, runMigrations } from './db/pool.js';
 import { AuthError, pruneExpiredSessions, resolveSession } from './lib/auth.js';
 import { startScrobblePoller } from './lib/scrobbles.js';
@@ -475,6 +476,8 @@ async function main() {
     library.rescan(app.log).catch((error) => app.log.error({ err: error }, 'Initial scan failed'));
   }
 
+  const stopWatching = config.watchMusicRoot ? startLibraryWatcher(app.log) : null;
+
   let timer: NodeJS.Timeout | null = null;
   if (config.scanIntervalMinutes > 0) {
     timer = setInterval(
@@ -512,6 +515,7 @@ async function main() {
     process.on(signal, () => {
       app.log.info(`${signal} received, shutting down`);
       if (timer) clearInterval(timer);
+      stopWatching?.();
       if (cleanupTimer) clearInterval(cleanupTimer);
       if (scrobbleTimer) clearInterval(scrobbleTimer);
       app

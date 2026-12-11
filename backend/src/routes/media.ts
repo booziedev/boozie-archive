@@ -344,6 +344,28 @@ export const mediaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   });
 
   /**
+   * Looks beside the audio for an .lrc of the same name (any case), for one
+   * added after the last scan. One directory read per lookup, and only for
+   * tracks that don't already have one on record.
+   */
+  async function findSidecarLrc(track: Track): Promise<string | null> {
+    const slash = track.path.lastIndexOf('/');
+    const relDir = slash === -1 ? '' : track.path.slice(0, slash);
+    const fileName = slash === -1 ? track.path : track.path.slice(slash + 1);
+    const dot = fileName.lastIndexOf('.');
+    const wanted = `${(dot === -1 ? fileName : fileName.slice(0, dot)).toLowerCase()}.lrc`;
+    const dir = safeJoin(config.musicRoot, relDir || '.');
+    if (!dir) return null;
+    try {
+      const names = await fsp.readdir(dir);
+      const match = names.find((name) => name.toLowerCase() === wanted);
+      return match ? (relDir ? `${relDir}/${match}` : match) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Lyrics for a track: an .lrc sitting beside the audio if there is one, then
    * whatever the tags carry, then the online database.
    *
@@ -356,6 +378,12 @@ export const mediaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     const { id } = request.params as { id: string };
     const track = library.getTrack(id);
     if (!track) return reply.code(404).send({ error: 'Track not found' });
+
+    // An .lrc added since the last scan is picked up straight away, as Navidrome does.
+    if (!track.lyricsFile) {
+      const found = await findSidecarLrc(track);
+      if (found) track.lyricsFile = found;
+    }
 
     if (track.lyricsFile) {
       const abs = safeJoin(config.musicRoot, track.lyricsFile);

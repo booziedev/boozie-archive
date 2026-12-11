@@ -66,6 +66,9 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
     retry: false,
     staleTime: 5 * 60 * 1000,
     enabled: active,
+    // Re-checked while the words are on screen, so an .lrc added to the
+    // folder mid-song swaps the static text for synced lines without a reload.
+    refetchInterval: active ? 20_000 : false,
   });
 
   const { seek } = usePlayer();
