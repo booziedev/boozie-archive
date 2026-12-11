@@ -70,7 +70,8 @@ fn save_config(app: &AppHandle, config: &Config) {
 
 /// "raspi.example.net" → "https://raspi.example.net/". Only the origin is kept.
 fn normalise(input: &str) -> Result<Url, String> {
-    let trimmed = input.trim().trim_end_matches('/');
+    // Slashes stay until after parsing: trimming "https://" first would leave "https:".
+    let trimmed = input.trim();
     if trimmed.is_empty() {
         return Err("Type the address of your archive.".into());
     }
