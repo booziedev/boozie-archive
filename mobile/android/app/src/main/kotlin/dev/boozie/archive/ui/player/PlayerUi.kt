@@ -1,6 +1,8 @@
 package dev.boozie.archive.ui.player
 
 import androidx.activity.compose.BackHandler
+import dev.boozie.archive.data.Prefs
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.Orientation
@@ -231,10 +233,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
     val nav = LocalNav.current
     val accent = LocalAccent.current
     var showLyrics by remember { mutableStateOf(false) }
+    var showViz by remember { mutableStateOf(false) }
+    val vizMode by Prefs.vizMode.collectAsState()
     var showQueue by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
-    // Declared after, so it wins: back from lyrics returns to the artwork first.
+    // Declared after, so they win: back from lyrics or the visualizer returns to the artwork first.
     BackHandler(enabled = showLyrics) { showLyrics = false }
+    BackHandler(enabled = showViz) { showViz = false }
 
     /*
      * Swipe down to minimise, as well as the arrow. The whole sheet follows
@@ -272,6 +277,10 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         DriftingBackground(colours)
         if (track == null) {
             LaunchedEffect(Unit) { onClose() }
+            return@Box
+        }
+        if (showViz) {
+            VisualizerMode(track, onExit = { showViz = false }, headerModifier = swipeToClose)
             return@Box
         }
         if (showLyrics) {
@@ -372,8 +381,14 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { showLyrics = !showLyrics }) {
-                    Icon(Icons.Rounded.Lyrics, "Lyrics", tint = if (showLyrics) accent.c400 else Zinc.c300)
+                Row {
+                    IconButton(onClick = { showLyrics = !showLyrics }) {
+                        Icon(Icons.Rounded.Lyrics, "Lyrics", tint = if (showLyrics) accent.c400 else Zinc.c300)
+                    }
+                    // Opens the visualizer in the mode last used; its own button then cycles the modes.
+                    IconButton(onClick = { showLyrics = false; showViz = true }) {
+                        Icon(Icons.Rounded.GraphicEq, "Visualizer: ${VizMode.of(vizMode).label}", tint = Zinc.c300)
+                    }
                 }
                 if (party != null && party?.isHost == false) {
                     TextButton(onClick = Playback::leaveFollowing) {

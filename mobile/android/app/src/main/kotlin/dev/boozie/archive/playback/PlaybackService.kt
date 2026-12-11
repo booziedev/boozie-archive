@@ -1,6 +1,7 @@
 package dev.boozie.archive.playback
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -12,6 +13,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -44,7 +46,14 @@ class PlaybackService : MediaSessionService() {
         // DefaultDataSource adds file:// (downloads) on top of the network source.
         val dataSources = DefaultDataSource.Factory(this, http)
 
-        val renderers = DefaultRenderersFactory(this)
+        // The visualizer's tap goes in front of the normal sink; see AudioTap.
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink? = super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { AudioTap.Sink(it) }
+        }
             // Float output: a 24-bit decode survives intact through the audio
             // sink instead of being truncated to 16-bit, which is ExoPlayer's
             // default PCM path. A 32-bit float holds every 24-bit sample exactly.

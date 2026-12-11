@@ -34,16 +34,21 @@ object Prefs {
     /** Play the downloaded copy when there is one, even online. */
     val preferDownloads: StateFlow<Boolean> = _preferDownloads.asStateFlow()
 
+    private val _vizMode = MutableStateFlow("scope")
+    val vizMode: StateFlow<String> = _vizMode.asStateFlow()
+
     fun init(context: Context) {
         sp = context.getSharedPreferences("boozie", Context.MODE_PRIVATE)
         _accent.value = sp.getInt("accent", DEFAULT_ACCENT)
         _gradient.value = sp.getString("gradient", "vault") ?: "vault"
+        _vizMode.value = sp.getString("vizMode", "scope") ?: "scope"
         _replayGain.value = sp.getString("replayGain", "off") ?: "off"
         _bitPerfect.value = sp.getBoolean("bitPerfect", false)
         _preferDownloads.value = sp.getBoolean("preferDownloads", true)
     }
 
     fun setAccent(argb: Int) { _accent.value = argb; sp.edit().putInt("accent", argb).apply() }
+    fun setVizMode(id: String) { _vizMode.value = id; sp.edit().putString("vizMode", id).apply() }
     fun setGradient(id: String) { _gradient.value = id; sp.edit().putString("gradient", id).apply() }
     fun setReplayGain(mode: String) { _replayGain.value = mode; sp.edit().putString("replayGain", mode).apply() }
     fun setBitPerfect(on: Boolean) { _bitPerfect.value = on; sp.edit().putBoolean("bitPerfect", on).apply() }
