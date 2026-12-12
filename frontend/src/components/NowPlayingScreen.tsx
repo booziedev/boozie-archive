@@ -6,7 +6,7 @@ import { AudioWaveform, ChevronDown, Disc3, ListMusic, Maximize2, MicVocal, Mini
 import { LyricsView } from './LyricsView';
 import { Visualizer } from './Visualizer';
 import { usePlayer } from '../context/PlayerContext';
-import { ensureTap, nextVizMode, setVizMode, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
+import { ensureTap, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
 import { mediaUrl } from '../lib/api';
 import { qualityLabel } from '../lib/format';
 import { usePalette } from '../lib/palette';
@@ -163,14 +163,13 @@ export function NowPlayingScreen({
   const canVisualize = visualizerSupported();
 
   /**
-   * One button: opens the visualizer, then each press moves to the next mode,
-   * round and round; the ✕ on the visualizer turns it off. The tap is made here, in
+   * The button opens and closes the visualizer; swiping on it changes the
+   * style (components/Visualizer.tsx). The tap is made here, in
    * the click itself, because the audio context has to start inside a gesture.
    */
   const cycleVisualizer = () => {
     ensureTap(getDecks());
-    if (!viz) return onChangeView('viz');
-    setVizMode(nextVizMode(vizMode));
+    onChangeView(viz ? 'art' : 'viz');
   };
   const controls = useMeasuredHeight();
   const header = useMeasuredHeight();
@@ -251,8 +250,8 @@ export function NowPlayingScreen({
               type="button"
               onClick={cycleVisualizer}
               aria-pressed={viz}
-              title={viz ? 'Next visualizer' : 'Visualizer'}
-              aria-label={viz ? 'Next visualizer' : 'Visualizer'}
+              title={viz ? 'Turn off the visualizer' : 'Visualizer'}
+              aria-label={viz ? 'Turn off the visualizer' : 'Visualizer'}
               className={`icon-btn ${viz ? 'text-accent-400' : ''}`}
             >
               <AudioWaveform size={19} />
@@ -291,7 +290,7 @@ export function NowPlayingScreen({
         {lyrics ? (
           <LyricsView track={track} active={open && lyrics} />
         ) : viz ? (
-          <Visualizer track={track} active={open && viz} onClose={() => onChangeView('art')} />
+          <Visualizer track={track} active={open && viz} />
         ) : (
           <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-2">
             {/*

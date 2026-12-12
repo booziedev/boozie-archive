@@ -385,7 +385,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                     IconButton(onClick = { showLyrics = !showLyrics }) {
                         Icon(Icons.Rounded.Lyrics, "Lyrics", tint = if (showLyrics) accent.c400 else Zinc.c300)
                     }
-                    // Opens the visualizer in the mode last used; its own button then cycles the modes.
+                    // Opens the visualizer in the mode last used; the same button in its header turns it off.
                     IconButton(onClick = { showLyrics = false; showViz = true }) {
                         Icon(Icons.Rounded.GraphicEq, "Visualizer: ${VizMode.of(vizMode).label}", tint = Zinc.c300)
                     }

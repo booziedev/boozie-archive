@@ -24,7 +24,7 @@ import { FavoriteButton } from './FavoriteButton';
 import { SaveTrackButton } from './SaveTrackButton';
 import { ListenAlongPeers } from './ListenAlongPeers';
 import { NowPlayingScreen } from './NowPlayingScreen';
-import { ensureTap, nextVizMode, setVizMode, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
+import { ensureTap, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
 import type { NowPlayingView } from './NowPlayingScreen';
 import { SleepTimer } from './SleepTimer';
 import { QueuePanel } from './QueuePanel';
@@ -335,18 +335,19 @@ export function Player() {
                 can go in neither. */}
             {!live && <SaveTrackButton trackId={current.id} title={current.title} size={17} />}
             <SleepTimer />
-            {/* The visualizer: opens, then cycles its modes round and round. Computers only. */}
+            {/* The visualizer: this button opens and closes it; swiping changes the style. Computers only. */}
             {visualizerSupported() && (
               <button
                 type="button"
                 onClick={() => {
                   // Inside the click, so the audio context starts running.
                   ensureTap(player.getDecks());
-                  if (view !== 'viz') return open('viz');
-                  setVizMode(nextVizMode(vizMode));
+                  if (view === 'viz') setView(null);
+                  else open('viz');
                 }}
-                aria-label={view === 'viz' ? 'Next visualizer' : 'Visualizer'}
-                title={view === 'viz' ? `Visualizer: ${vizLabel(vizMode)} (click for the next one)` : 'Visualizer'}
+                aria-pressed={view === 'viz'}
+                aria-label={view === 'viz' ? 'Turn off the visualizer' : 'Visualizer'}
+                title={view === 'viz' ? `Turn off the visualizer (${vizLabel(vizMode)})` : 'Visualizer'}
                 className={`icon-btn ${view === 'viz' ? 'text-accent-400' : ''}`}
               >
                 <AudioWaveform size={19} />

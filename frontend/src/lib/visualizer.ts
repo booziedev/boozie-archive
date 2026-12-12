@@ -63,10 +63,11 @@ export function useVizMode(): VizMode {
   );
 }
 
-/** The mode after `current`, wrapping round after the last; closing is its own button. */
-export function nextVizMode(current: VizMode): VizMode {
+/** The mode `step` places from `current` (swiping: +1 next, -1 previous), wrapping at either end. */
+export function stepVizMode(current: VizMode, step: number): VizMode {
   const index = VIZ_MODES.findIndex((m) => m.id === current);
-  return VIZ_MODES[(index + 1) % VIZ_MODES.length]!.id;
+  const count = VIZ_MODES.length;
+  return VIZ_MODES[(((index + step) % count) + count) % count]!.id;
 }
 
 export function vizLabel(id: VizMode): string {

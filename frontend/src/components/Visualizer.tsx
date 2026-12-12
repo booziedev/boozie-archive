@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioWaveform, X } from 'lucide-react';
+import type { WheelEvent as ReactWheelEvent } from 'react';
+import { AudioWaveform } from 'lucide-react';
 
 import { mediaUrl } from '../lib/api';
 import { usePlayer } from '../context/PlayerContext';
-import { ensureTap, getTap, useVizMode, vizLabel } from '../lib/visualizer';
+import { VIZ_MODES, ensureTap, getTap, setVizMode, stepVizMode, useVizMode, vizLabel } from '../lib/visualizer';
 import type { Tap, VizMode } from '../lib/visualizer';
 import type { Track } from '../lib/types';
 
@@ -503,7 +504,7 @@ const RENDERERS: Record<VizMode, (f: Frame) => void> = {
 
 // ------------------------------------------------------------ the view
 
-export function Visualizer({ track, active, onClose }: { track: Track; active: boolean; onClose: () => void }) {
+export function Visualizer({ track, active }: { track: Track; active: boolean }) {
   const mode = useVizMode();
   const { getDecks } = usePlayer();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -516,6 +517,44 @@ export function Visualizer({ track, active, onClose }: { track: Track; active: b
     const timer = window.setTimeout(() => setLabel(null), 1600);
     return () => window.clearTimeout(timer);
   }, [mode]);
+
+  /*
+   * Changing style is a sideways swipe: a drag with finger, pen or mouse, a
+   * two-finger swipe on a trackpad, or the arrow keys. Left is the next style,
+   * right the previous, wrapping round at both ends. The dots work too.
+   */
+  const step = (by: number) => setVizMode(stepVizMode(mode, by));
+  const dragFrom = useRef<number | null>(null);
+  const wheelTravel = useRef(0);
+  const wheelLocked = useRef(0);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (event.key === 'ArrowRight') setVizMode(stepVizMode(mode, 1));
+      else if (event.key === 'ArrowLeft') setVizMode(stepVizMode(mode, -1));
+      else return;
+      event.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [active, mode]);
+
+  const onWheel = (event: ReactWheelEvent) => {
+    // Only clearly sideways swipes; ignore vertical scrolling.
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    const now = performance.now();
+    if (now < wheelLocked.current) return;
+    wheelTravel.current += event.deltaX;
+    if (Math.abs(wheelTravel.current) > 80) {
+      step(wheelTravel.current > 0 ? 1 : -1);
+      wheelTravel.current = 0;
+      // One swipe, one step: a trackpad keeps sending momentum for a while.
+      wheelLocked.current = now + 600;
+    }
+  };
 
   const coverId = track.coverId ?? track.albumId;
   const coverUrl = coverId ? mediaUrl.cover(coverId, 640) : null;
@@ -582,7 +621,22 @@ export function Visualizer({ track, active, onClose }: { track: Track; active: b
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div
+      className="relative flex min-h-0 flex-1 cursor-grab touch-pan-y select-none active:cursor-grabbing"
+      onPointerDown={(event) => {
+        dragFrom.current = event.clientX;
+      }}
+      onPointerUp={(event) => {
+        if (dragFrom.current === null) return;
+        const dx = event.clientX - dragFrom.current;
+        dragFrom.current = null;
+        if (Math.abs(dx) > 60) step(dx < 0 ? 1 : -1);
+      }}
+      onPointerCancel={() => {
+        dragFrom.current = null;
+      }}
+      onWheel={onWheel}
+    >
       <canvas ref={canvas} className="absolute inset-0 h-full w-full" aria-label={`${vizLabel(mode)} visualizer`} role="img" />
       <div
         className={`pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-full border border-white/10 bg-ink-900/70 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-zinc-200 backdrop-blur transition-opacity duration-500 ${
@@ -591,15 +645,27 @@ export function Visualizer({ track, active, onClose }: { track: Track; active: b
       >
         {vizLabel(mode)}
       </div>
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label="Turn off the visualizer"
-        title="Turn off the visualizer"
-        className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-ink-900/60 text-zinc-300 backdrop-blur transition-colors hover:bg-white/10 hover:text-white"
-      >
-        <X size={17} />
-      </button>
+      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5" role="tablist" aria-label="Visualizer style">
+        {VIZ_MODES.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="tab"
+            aria-selected={m.id === mode}
+            title={m.label}
+            aria-label={m.label}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => setVizMode(m.id)}
+            className="flex h-6 w-6 items-center justify-center rounded-full"
+          >
+            <span
+              className={`block rounded-full transition-all ${
+                m.id === mode ? 'h-2 w-2 bg-accent-400 shadow-glow' : 'h-1.5 w-1.5 bg-white/25 hover:bg-white/50'
+              }`}
+            />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -44,6 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -89,8 +91,9 @@ enum class VizMode(val id: String, val label: String) {
     Radial("radial", "Radial"),
     Meters("meters", "Levels");
 
-    /** The next mode, wrapping round after the last; the ✕ is what turns it off. */
+    /** Swiping moves through the modes, wrapping round at either end. */
     fun next(): VizMode = entries[(ordinal + 1) % entries.size]
+    fun previous(): VizMode = entries[(ordinal - 1 + entries.size) % entries.size]
 
     companion object {
         fun of(id: String): VizMode = entries.firstOrNull { it.id == id } ?: Scope
@@ -189,9 +192,9 @@ private class VizEngine {
 }
 
 /**
- * The full-screen visualizer, opened from the player like lyrics mode. The
- * button in the header moves to the next mode; after the last it goes back
- * to the artwork.
+ * The full-screen visualizer, opened from the player like lyrics mode. Swipe
+ * sideways to change mode (or tap a dot); the visualizer button in the header
+ * turns it off again.
  */
 @Composable
 fun VisualizerMode(track: Track, onExit: () -> Unit, headerModifier: Modifier = Modifier) {
@@ -216,20 +219,34 @@ fun VisualizerMode(track: Track, onExit: () -> Unit, headerModifier: Modifier = 
             Modifier.fillMaxWidth().then(headerModifier).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, "Turn off the visualizer", tint = Color.White, modifier = Modifier.size(26.dp)) }
-            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(track.title.ifBlank { "Untitled" }, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
-                Modifier.size(40.dp).clip40().background(accent.c500.copy(alpha = 0.22f)).clickable {
-                    Prefs.setVizMode(mode.next().id)
-                },
+                Modifier.size(40.dp).clip40().background(accent.c500.copy(alpha = 0.22f)).clickable(onClick = onExit),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.GraphicEq, "Next visualizer", tint = accent.c300, modifier = Modifier.size(22.dp)) }
+            ) { Icon(Icons.Rounded.GraphicEq, "Turn off the visualizer", tint = accent.c300, modifier = Modifier.size(22.dp)) }
         }
 
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
+                // Left for the next mode, right for the previous one.
+                var travelled = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { travelled = 0f },
+                    onDragEnd = {
+                        val current = VizMode.of(Prefs.vizMode.value)
+                        when {
+                            travelled < -swipeThreshold -> Prefs.setVizMode(current.next().id)
+                            travelled > swipeThreshold -> Prefs.setVizMode(current.previous().id)
+                        }
+                    },
+                    onHorizontalDrag = { change, amount -> change.consume(); travelled += amount },
+                )
+            },
+        ) {
             val minSide = min(constraints.maxWidth, constraints.maxHeight)
             Canvas(Modifier.fillMaxSize()) {
                 @Suppress("UNUSED_EXPRESSION") frame // redraw every frame
@@ -251,10 +268,24 @@ fun VisualizerMode(track: Track, onExit: () -> Unit, headerModifier: Modifier = 
                 @Suppress("UNUSED_EXPRESSION") frame
                 Cover(
                     track.artId,
-                    Modifier.align(Alignment.Center).size(with(androidx.compose.ui.platform.LocalDensity.current) { (minSide * 0.4f).toDp() })
+                    Modifier.align(Alignment.Center).size(with(LocalDensity.current) { (minSide * 0.4f).toDp() })
                         .graphicsLayer { scaleX = scale; scaleY = scale },
                     size = 512, shape = CircleShape,
                 )
+            }
+            // Where you are among the modes; a dot can be tapped too.
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+            ) {
+                VizMode.entries.forEach { m ->
+                    Box(Modifier.size(24.dp).clip40().clickable { Prefs.setVizMode(m.id) }, contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(if (m == mode) 8.dp else 6.dp).clip40()
+                                .background(if (m == mode) accent.c400 else Color.White.copy(alpha = 0.25f)),
+                        )
+                    }
+                }
             }
             androidx.compose.animation.AnimatedVisibility(showLabel, modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp), enter = fadeIn(), exit = fadeOut()) {
                 Text(
