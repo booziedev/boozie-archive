@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioWaveform } from 'lucide-react';
+import { AudioWaveform, X } from 'lucide-react';
 
 import { mediaUrl } from '../lib/api';
 import { usePlayer } from '../context/PlayerContext';
@@ -503,7 +503,7 @@ const RENDERERS: Record<VizMode, (f: Frame) => void> = {
 
 // ------------------------------------------------------------ the view
 
-export function Visualizer({ track, active }: { track: Track; active: boolean }) {
+export function Visualizer({ track, active, onClose }: { track: Track; active: boolean; onClose: () => void }) {
   const mode = useVizMode();
   const { getDecks } = usePlayer();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -591,6 +591,15 @@ export function Visualizer({ track, active }: { track: Track; active: boolean })
       >
         {vizLabel(mode)}
       </div>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Turn off the visualizer"
+        title="Turn off the visualizer"
+        className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-ink-900/60 text-zinc-300 backdrop-blur transition-colors hover:bg-white/10 hover:text-white"
+      >
+        <X size={17} />
+      </button>
     </div>
   );
 }

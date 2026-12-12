@@ -164,15 +164,13 @@ export function NowPlayingScreen({
 
   /**
    * One button: opens the visualizer, then each press moves to the next mode,
-   * and after the last it goes back to the artwork. The tap is made here, in
+   * round and round; the ✕ on the visualizer turns it off. The tap is made here, in
    * the click itself, because the audio context has to start inside a gesture.
    */
   const cycleVisualizer = () => {
     ensureTap(getDecks());
     if (!viz) return onChangeView('viz');
-    const next = nextVizMode(vizMode);
-    if (next) setVizMode(next);
-    else onChangeView('art');
+    setVizMode(nextVizMode(vizMode));
   };
   const controls = useMeasuredHeight();
   const header = useMeasuredHeight();
@@ -293,7 +291,7 @@ export function NowPlayingScreen({
         {lyrics ? (
           <LyricsView track={track} active={open && lyrics} />
         ) : viz ? (
-          <Visualizer track={track} active={open && viz} />
+          <Visualizer track={track} active={open && viz} onClose={() => onChangeView('art')} />
         ) : (
           <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-2">
             {/*

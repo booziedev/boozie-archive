@@ -335,7 +335,7 @@ export function Player() {
                 can go in neither. */}
             {!live && <SaveTrackButton trackId={current.id} title={current.title} size={17} />}
             <SleepTimer />
-            {/* The visualizer: opens, then cycles its modes, then closes. Computers only. */}
+            {/* The visualizer: opens, then cycles its modes round and round. Computers only. */}
             {visualizerSupported() && (
               <button
                 type="button"
@@ -343,9 +343,7 @@ export function Player() {
                   // Inside the click, so the audio context starts running.
                   ensureTap(player.getDecks());
                   if (view !== 'viz') return open('viz');
-                  const next = nextVizMode(vizMode);
-                  if (next) setVizMode(next);
-                  else setView(null);
+                  setVizMode(nextVizMode(vizMode));
                 }}
                 aria-label={view === 'viz' ? 'Next visualizer' : 'Visualizer'}
                 title={view === 'viz' ? `Visualizer: ${vizLabel(vizMode)} (click for the next one)` : 'Visualizer'}

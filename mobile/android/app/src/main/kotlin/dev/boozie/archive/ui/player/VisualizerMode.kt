@@ -22,7 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -89,8 +89,8 @@ enum class VizMode(val id: String, val label: String) {
     Radial("radial", "Radial"),
     Meters("meters", "Levels");
 
-    /** The next mode, or null after the last (the button then leaves the visualizer). */
-    fun next(): VizMode? = entries.getOrNull(ordinal + 1)
+    /** The next mode, wrapping round after the last; the ✕ is what turns it off. */
+    fun next(): VizMode = entries[(ordinal + 1) % entries.size]
 
     companion object {
         fun of(id: String): VizMode = entries.firstOrNull { it.id == id } ?: Scope
@@ -216,15 +216,14 @@ fun VisualizerMode(track: Track, onExit: () -> Unit, headerModifier: Modifier = 
             Modifier.fillMaxWidth().then(headerModifier).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onExit) { Icon(Icons.Rounded.KeyboardArrowDown, "Back to the artwork", tint = Color.White, modifier = Modifier.size(28.dp)) }
+            IconButton(onClick = onExit) { Icon(Icons.Rounded.Close, "Turn off the visualizer", tint = Color.White, modifier = Modifier.size(26.dp)) }
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(track.title.ifBlank { "Untitled" }, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
                 Modifier.size(40.dp).clip40().background(accent.c500.copy(alpha = 0.22f)).clickable {
-                    val next = mode.next()
-                    if (next != null) Prefs.setVizMode(next.id) else onExit()
+                    Prefs.setVizMode(mode.next().id)
                 },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.GraphicEq, "Next visualizer", tint = accent.c300, modifier = Modifier.size(22.dp)) }

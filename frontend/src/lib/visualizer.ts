@@ -63,10 +63,10 @@ export function useVizMode(): VizMode {
   );
 }
 
-/** The mode after `current`, or null after the last one (the button then closes). */
-export function nextVizMode(current: VizMode): VizMode | null {
+/** The mode after `current`, wrapping round after the last; closing is its own button. */
+export function nextVizMode(current: VizMode): VizMode {
   const index = VIZ_MODES.findIndex((m) => m.id === current);
-  return VIZ_MODES[index + 1]?.id ?? null;
+  return VIZ_MODES[(index + 1) % VIZ_MODES.length]!.id;
 }
 
 export function vizLabel(id: VizMode): string {
