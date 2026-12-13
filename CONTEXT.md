@@ -407,3 +407,20 @@ A Tauri 2 (Rust) window that loads the archive itself, so it is the site. Only t
 saved server's origin, and anything else opens in the default browser. It closes to the tray. CI is
 `.github/workflows/windows.yml`: tests, a release build, a smoke test against a stand-in server, and a
 pre-release with the portable `.exe`. Site changes reach it without a new build.
+
+## 15. Remote control between a member's devices
+
+`lib/devices.ts` + `routes/devices.ts` (migration `022_user_devices`). Each signed-in client (site, Windows
+app, Android app) has a random device id and checks in with `PUT /api/devices/self`: its name, kind,
+whether it may be controlled, and a capped snapshot of its playback (track, position, a ≤300-entry queue
+window with `offset`). The same request claims the commands queued for it. Another device of the **same
+account** lists devices (`GET /api/devices`) and queues commands (`POST /api/devices/:id/commands`,
+rate-limited per account). Polling only: 15 s normally, 1 s for a minute after a command (`controlled_until`).
+
+- Site: `context/DevicesContext.tsx`. While remote-controlling, it supplies a stand-in player through
+  `PlayerOverrideProvider`, so every `usePlayer()` drives the other device. Anything about this device's
+  own audio uses `useLocalPlayer()` (presence, the visualizer, running received commands).
+- Android: `playback/Devices.kt`; `Playback.state` shows the remote's state while controlling, and its
+  actions route there. `Playback.localState` is always the phone's own.
+- Windows app: marks its pages with `window.__BOOZIE_DESKTOP__` (so it names itself) and allows autoplay,
+  so a command can start music there before anyone has clicked in the window.
