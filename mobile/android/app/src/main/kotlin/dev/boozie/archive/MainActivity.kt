@@ -1,5 +1,11 @@
 package dev.boozie.archive
 
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -176,27 +182,35 @@ private fun Shell(offline: Boolean) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
-                    NavHost(nav, startDestination = Routes.HOME) {
-                        composable(Routes.HOME) { HomeScreen() }
-                        composable(Routes.ARTISTS) { ArtistsScreen() }
-                        composable(Routes.ALBUMS) { AlbumsScreen() }
-                        composable(
+                    NavHost(
+                        nav,
+                        startDestination = Routes.HOME,
+                        // Quick fades: the default 0.7 s left the old page on screen (and on top) for too long.
+                        enterTransition = { fadeIn(tween(180)) },
+                        exitTransition = { fadeOut(tween(140)) },
+                        popEnterTransition = { fadeIn(tween(180)) },
+                        popExitTransition = { fadeOut(tween(140)) },
+                    ) {
+                        screen(Routes.HOME) { HomeScreen() }
+                        screen(Routes.ARTISTS) { ArtistsScreen() }
+                        screen(Routes.ALBUMS) { AlbumsScreen() }
+                        screen(
                             "library?tab={tab}",
                             arguments = listOf(navArgument("tab") { type = NavType.StringType; nullable = true; defaultValue = null }),
                         ) { LibraryScreen(it.arguments?.getString("tab")) }
-                        composable(Routes.SOCIAL) { FriendsScreen() }
-                        composable(Routes.SEARCH) { SearchScreen() }
-                        composable(Routes.RADIO) { RadioScreen() }
-                        composable("recap") { RecapScreen() }
-                        composable("home/edit") { EditHomeScreen() }
-                        composable("genre/{name}") { GenreScreen(it.arguments?.getString("name") ?: "") }
-                        composable(Routes.MESSAGES) { MessagesScreen() }
-                        composable(Routes.SETTINGS) { SettingsScreen() }
-                        composable(Routes.ALBUM) { AlbumScreen(it.arguments?.getString("id") ?: "") }
-                        composable(Routes.ARTIST) { ArtistScreen(it.arguments?.getString("id") ?: "") }
-                        composable(Routes.PLAYLIST) { PlaylistScreen(it.arguments?.getString("id") ?: "") }
-                        composable(Routes.PROFILE) { ProfileScreen(it.arguments?.getString("username") ?: "") }
-                        composable(
+                        screen(Routes.SOCIAL) { FriendsScreen() }
+                        screen(Routes.SEARCH) { SearchScreen() }
+                        screen(Routes.RADIO) { RadioScreen() }
+                        screen("recap") { RecapScreen() }
+                        screen("home/edit") { EditHomeScreen() }
+                        screen("genre/{name}") { GenreScreen(it.arguments?.getString("name") ?: "") }
+                        screen(Routes.MESSAGES) { MessagesScreen() }
+                        screen(Routes.SETTINGS) { SettingsScreen() }
+                        screen(Routes.ALBUM) { AlbumScreen(it.arguments?.getString("id") ?: "") }
+                        screen(Routes.ARTIST) { ArtistScreen(it.arguments?.getString("id") ?: "") }
+                        screen(Routes.PLAYLIST) { PlaylistScreen(it.arguments?.getString("id") ?: "") }
+                        screen(Routes.PROFILE) { ProfileScreen(it.arguments?.getString("username") ?: "") }
+                        screen(
                             Routes.THREAD,
                             arguments = listOf(navArgument("name") { type = NavType.StringType; nullable = true; defaultValue = null }),
                         ) { ThreadScreen(it.arguments?.getString("threadId") ?: "", it.arguments?.getString("name") ?: "Messages") }
@@ -253,6 +267,34 @@ private fun Shell(offline: Boolean) {
             }
 
             SheetsHost()
+        }
+    }
+}
+
+/**
+ * A destination whose page ignores every touch while it's on its way out.
+ *
+ * Going back fades the old page out *on top of* the one underneath, and for
+ * those moments it still took touches: start scrolling straight after leaving
+ * an album and a tap could land on one of its songs and play it.
+ */
+@OptIn(ExperimentalAnimationApi::class)
+private fun NavGraphBuilder.screen(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable (NavBackStackEntry) -> Unit,
+) = composable(route, arguments) { entry ->
+    val leaving = transition.targetState == EnterExitState.PostExit
+    Box(Modifier.fillMaxSize()) {
+        content(entry)
+        if (leaving) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                },
+            )
         }
     }
 }
