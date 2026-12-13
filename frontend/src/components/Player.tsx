@@ -24,6 +24,8 @@ import { FavoriteButton } from './FavoriteButton';
 import { SaveTrackButton } from './SaveTrackButton';
 import { ListenAlongPeers } from './ListenAlongPeers';
 import { NowPlayingScreen } from './NowPlayingScreen';
+import { DevicesButton, RemoteStrip } from './Devices';
+import { useDevices } from '../context/DevicesContext';
 import { ensureTap, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
 import type { NowPlayingView } from './NowPlayingScreen';
 import { SleepTimer } from './SleepTimer';
@@ -43,6 +45,7 @@ import { usePresence } from '../context/PresenceContext';
  */
 export function Player() {
   const player = usePlayer();
+  const { controlling } = useDevices();
   const { isFollowing } = usePresence();
   const [queueOpen, setQueueOpen] = useState(false);
   /**
@@ -75,7 +78,15 @@ export function Player() {
     error,
   } = player;
 
-  if (!current) return null;
+  // Remote-controlling a device with nothing loaded: keep the strip, so there's a way back.
+  if (!current) {
+    return controlling ? (
+      <div className="border-t border-white/5 bg-ink-900/80 backdrop-blur-2xl">
+        <RemoteStrip />
+        <p className="px-4 py-3 text-center text-xs text-zinc-500">Nothing's playing there yet. Start something and it plays on {controlling.name}.</p>
+      </div>
+    ) : null;
+  }
 
   const effectiveDuration = duration || current.duration || 0;
   // A station has no length and no past: there is nothing to scrub through,
@@ -248,6 +259,7 @@ export function Player() {
         reserve exactly that much space.
       */}
       <div className="border-t border-white/5 bg-ink-900/80 backdrop-blur-2xl animate-slide-up">
+        <RemoteStrip />
         {player.hold ? (
           <p className="flex items-center justify-center gap-1.5 bg-rose-500/15 px-4 py-1.5 text-center text-xs text-rose-200">
             <Lock size={12} className="shrink-0" />
@@ -336,7 +348,7 @@ export function Player() {
             {!live && <SaveTrackButton trackId={current.id} title={current.title} size={17} />}
             <SleepTimer />
             {/* The visualizer: this button opens and closes it; swiping changes the style. Computers only. */}
-            {visualizerSupported() && (
+            {visualizerSupported() && !controlling && (
               <button
                 type="button"
                 onClick={() => {
@@ -374,6 +386,7 @@ export function Player() {
             >
               <Maximize2 size={18} />
             </button>
+            <DevicesButton />
             <button
               type="button"
               onClick={() => setQueueOpen(true)}

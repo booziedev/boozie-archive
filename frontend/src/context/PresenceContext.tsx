@@ -5,7 +5,7 @@ import { api, presence } from '../lib/api';
 import { apiUrl } from '../lib/config';
 import type { NowPlayingInput } from '../lib/api';
 import { useAuth } from './AuthContext';
-import { usePlayer } from './PlayerContext';
+import { useLocalPlayer } from './PlayerContext';
 import type { NowPlaying, PartyState, Track } from '../lib/types';
 
 /**
@@ -108,7 +108,8 @@ function placeholderTrack(now: NowPlaying): Track {
 
 export function PresenceProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const player = usePlayer();
+  // This device's own playback, even while it's remote-controlling another one.
+  const player = useLocalPlayer();
   const {
     current,
     loadedTrackId,

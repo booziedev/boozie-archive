@@ -9,6 +9,7 @@ import { FavoritesProvider } from './context/FavoritesContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { PlayerProvider } from './context/PlayerContext';
 import { PresenceProvider } from './context/PresenceContext';
+import { DevicesProvider } from './context/DevicesContext';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -51,7 +52,11 @@ createRoot(container).render(
               <PlayerProvider>
                 {/* Presence reads the player and the session, so it sits inside both. */}
                 <PresenceProvider>
-                  <App />
+                  {/* Inside presence: while this device remote-controls another,
+                      presence must still describe this device's own playback. */}
+                  <DevicesProvider>
+                    <App />
+                  </DevicesProvider>
                 </PresenceProvider>
               </PlayerProvider>
             </FavoritesProvider>

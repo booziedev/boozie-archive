@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 
 import { AudioSettingsSection } from '../components/AudioSettings';
+import { DevicesSettingsSection } from '../components/Devices';
 import { ConnectionsSection } from '../components/ConnectionsSection';
 import { PageHeader } from '../components/PageHeader';
 import { presence } from '../lib/api';
@@ -285,6 +286,8 @@ export function SettingsPage() {
 
       {/* -------------------------------- sound ---------------------------- */}
       <AudioSettingsSection />
+
+      <DevicesSettingsSection />
 
       {/* ----------------------------- connections ------------------------- */}
       {user && <ConnectionsSection />}

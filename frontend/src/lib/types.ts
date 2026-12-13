@@ -778,3 +778,51 @@ export interface QualityOption {
   label: string;
   count: number;
 }
+
+/** Remote control between a member's own devices (backend lib/devices.ts). */
+export type DeviceKind = 'android' | 'windows' | 'web';
+
+export interface DeviceQueueItem {
+  id: string;
+  title: string;
+  artist: string;
+  coverId: string | null;
+}
+
+export interface DeviceState {
+  trackId: string | null;
+  title: string;
+  artist: string;
+  album: string;
+  albumId: string | null;
+  coverId: string | null;
+  durationMs: number;
+  positionMs: number;
+  playing: boolean;
+  volume: number;
+  shuffle: boolean;
+  repeat: 'off' | 'all' | 'one';
+  queue: DeviceQueueItem[];
+  offset: number;
+  index: number;
+  reportedAt: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  controllable: boolean;
+  state: DeviceState | null;
+  seenAt: string;
+}
+
+export type DeviceCommandName =
+  | 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'volume' | 'shuffle' | 'repeat'
+  | 'playTracks' | 'queueAdd' | 'queueRemove' | 'queueMove' | 'jump';
+
+export interface DeviceCommand {
+  id: string;
+  command: DeviceCommandName;
+  args: Record<string, unknown> | null;
+}

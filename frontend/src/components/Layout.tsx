@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Disc3,
@@ -9,6 +9,7 @@ import {
   Radio,
   MessageSquare,
   Music2,
+  MonitorSpeaker,
   Settings,
   BarChart3,
   Shield,
@@ -31,6 +32,8 @@ import { social } from '../lib/api';
 import { useStats } from '../hooks/useLibrary';
 import { useAuth } from '../context/AuthContext';
 import { siteName } from '../lib/config';
+import { DevicesDialog } from './Devices';
+import { useDevices } from '../context/DevicesContext';
 
 /** Browsing the collection. Everything here is the archive, not you. */
 const BROWSE_NAV = [
@@ -301,6 +304,8 @@ export function Layout() {
             </NavLink>
           )}
 
+          <DevicesLink />
+
           <NavLink
             to="/settings"
             className={({ isActive }) =>
@@ -398,5 +403,26 @@ export function Layout() {
         </nav>
       </div>
     </div>
+  );
+}
+
+/** "Devices" in the sidebar: reachable even when nothing is playing here. */
+function DevicesLink() {
+  const { controlling } = useDevices();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={`flex items-center gap-2 text-xs transition-colors ${
+          controlling ? 'text-accent-300' : 'text-zinc-600 hover:text-zinc-300'
+        }`}
+      >
+        <MonitorSpeaker size={14} />
+        {controlling ? `Playing on ${controlling.name}` : 'Devices'}
+      </button>
+      {open && <DevicesDialog onClose={() => setOpen(false)} />}
+    </>
   );
 }

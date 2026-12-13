@@ -23,6 +23,8 @@ import { mediaRoutes } from './routes/media.js';
 import { playlistRoutes } from './routes/playlists.js';
 import { navidromeRoutes } from './routes/navidrome.js';
 import { homeRoutes } from './routes/home.js';
+import { deviceRoutes } from './routes/devices.js';
+import { pruneDevices } from './lib/devices.js';
 import { presenceRoutes } from './routes/presence.js';
 import { radioRoutes } from './routes/radio.js';
 import { scrobbleRoutes } from './routes/scrobbles.js';
@@ -199,6 +201,7 @@ async function main() {
     '/api/playlists',
     '/api/navidrome',
     '/api/home',
+    '/api/devices',
     '/api/playlist-cover/',
     '/api/station-cover/',
     // Album downloads follow the library's rules; a playlist download follows
@@ -338,6 +341,7 @@ async function main() {
     await app.register(playlistRoutes, { prefix: '/api' });
     await app.register(navidromeRoutes, { prefix: '/api' });
     await app.register(homeRoutes, { prefix: '/api' });
+    await app.register(deviceRoutes, { prefix: '/api' });
     await app.register(radioRoutes, { prefix: '/api' });
     await app.register(scrobbleRoutes, { prefix: '/api' });
     await app.register(showcaseRoutes, { prefix: '/api' });
@@ -505,6 +509,7 @@ async function main() {
         pruneExpiredSessions().catch((error) =>
           app.log.warn(`Session cleanup failed: ${(error as Error).message}`),
         );
+        pruneDevices().catch((error) => app.log.warn(`Device cleanup failed: ${(error as Error).message}`));
       },
       60 * 60_000,
     );

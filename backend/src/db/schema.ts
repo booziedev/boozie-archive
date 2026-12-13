@@ -854,4 +854,35 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: '022_user_devices',
+    sql: /* sql */ `
+      /*
+       * Remote control between a member's own devices (lib/devices.ts). Each
+       * signed-in app or browser reports itself and what it's playing; another
+       * device of the same account can then send it commands. Polling only, like
+       * presence: no sockets.
+       */
+      CREATE TABLE IF NOT EXISTS user_devices (
+        user_id          uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        device_id        text NOT NULL,
+        name             text NOT NULL,
+        kind             text NOT NULL CHECK (kind IN ('android', 'windows', 'web')),
+        controllable     boolean NOT NULL DEFAULT true,
+        state            jsonb,
+        seen_at          timestamptz NOT NULL DEFAULT now(),
+        controlled_until timestamptz,
+        PRIMARY KEY (user_id, device_id)
+      );
+      CREATE TABLE IF NOT EXISTS device_commands (
+        id          bigserial PRIMARY KEY,
+        user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        device_id   text NOT NULL,
+        command     text NOT NULL,
+        args        jsonb,
+        created_at  timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS device_commands_target ON device_commands (user_id, device_id, id);
+    `,
+  },
 ];

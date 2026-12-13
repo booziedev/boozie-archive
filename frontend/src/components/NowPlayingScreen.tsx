@@ -5,6 +5,8 @@ import { AudioWaveform, ChevronDown, Disc3, ListMusic, Maximize2, MicVocal, Mini
 
 import { LyricsView } from './LyricsView';
 import { Visualizer } from './Visualizer';
+import { DevicesButton } from './Devices';
+import { useDevices } from '../context/DevicesContext';
 import { usePlayer } from '../context/PlayerContext';
 import { ensureTap, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
 import { mediaUrl } from '../lib/api';
@@ -160,7 +162,9 @@ export function NowPlayingScreen({
   const viz = view === 'viz';
   const vizMode = useVizMode();
   const { getDecks } = usePlayer();
-  const canVisualize = visualizerSupported();
+  const { controlling } = useDevices();
+  // The visualizer listens to this device's own audio, so it's off while this is a remote.
+  const canVisualize = visualizerSupported() && !controlling;
 
   /**
    * The button opens and closes the visualizer; swiping on it changes the
@@ -241,10 +245,11 @@ export function NowPlayingScreen({
         </button>
 
         <span className="min-w-0 truncate text-center text-[11px] font-semibold uppercase tracking-[0.2em] text-zinc-400">
-          {lyrics ? 'Lyrics' : viz ? `Visualizer · ${vizLabel(vizMode)}` : 'Now playing'}
+          {lyrics ? 'Lyrics' : viz ? `Visualizer · ${vizLabel(vizMode)}` : controlling ? `Playing on ${controlling.name}` : 'Now playing'}
         </span>
 
         <div className="flex items-center gap-1 justify-self-end">
+          <DevicesButton size={19} />
           {canVisualize && (
             <button
               type="button"
