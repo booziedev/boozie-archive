@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Language
@@ -173,7 +175,6 @@ private fun DeviceRow(
  * The controlled device's volume, while this phone is a remote. The phone's
  * own volume buttons do the same (MainActivity).
  */
-@Suppress("DEPRECATION") // The plain volume icons; their mirrored twins don't exist.
 @Composable
 fun RemoteVolumeRow(modifier: Modifier = Modifier) {
     val s by dev.boozie.archive.playback.Playback.state.collectAsState()
@@ -181,7 +182,7 @@ fun RemoteVolumeRow(modifier: Modifier = Modifier) {
     val accent = LocalAccent.current
     var dragging by remember { mutableStateOf<Float?>(null) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Icon(androidx.compose.material.icons.Icons.Rounded.VolumeDown, null, tint = Zinc.c400, modifier = Modifier.size(20.dp))
+        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = Zinc.c400, modifier = Modifier.size(20.dp))
         androidx.compose.material3.Slider(
             value = dragging ?: volume,
             onValueChange = { dragging = it },
@@ -196,6 +197,6 @@ fun RemoteVolumeRow(modifier: Modifier = Modifier) {
                 inactiveTrackColor = Color.White.copy(alpha = 0.15f),
             ),
         )
-        Icon(androidx.compose.material.icons.Icons.Rounded.VolumeUp, "Volume on ${s.remoteName ?: "the other device"}", tint = Zinc.c400, modifier = Modifier.size(20.dp))
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, "Volume on ${s.remoteName ?: "the other device"}", tint = Zinc.c400, modifier = Modifier.size(20.dp))
     }
 }
