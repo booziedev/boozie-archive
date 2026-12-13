@@ -13,10 +13,13 @@ import type { Track } from '../types.js';
  * commands; nothing here ever crosses accounts, and the device id alone grants
  * nothing, because every query is also scoped by the signed-in user.
  *
- * There are no sockets (iOS kills them in the background), so this runs on
- * polling, kept cheap: a device checks in slowly when nobody is controlling it,
- * and the server tells it to check in every second for a minute after a
- * command, which is how long a remote stays "warm".
+ * There are no sockets (iOS kills them in the background). Instead a device
+ * keeps one long-poll open (GET /api/devices/self/commands): the request waits
+ * here until a command for it arrives, or ~20 s pass, and the device asks
+ * again. A remote does the same for the device list (GET /api/devices?since=).
+ * Both wake through the in-memory notifiers below, which is safe because the
+ * server is exactly one process. Plain check-ins (PUT /api/devices/self) still
+ * report state and still hand over any commands, as the fallback.
  */
 
 export const DEVICE_KINDS = ['android', 'windows', 'web'] as const;
@@ -66,6 +69,8 @@ export interface DeviceState {
   queue: DeviceQueueItem[];
   offset: number;
   index: number;
+  /** The last command this device carried out, so a remote knows its change has landed. */
+  ack: string | null;
   /** Server time when the position above was true; a remote extrapolates from it. */
   reportedAt: string;
 }
@@ -96,6 +101,53 @@ const MAX_QUEUE = 300;
 const MAX_TRACKS_PER_COMMAND = 500;
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{12,64}$/;
+
+/** How long a long-poll waits before answering empty-handed. Under proxy idle limits. */
+export const WAIT_MS = 20_000;
+
+/*
+ * Who's waiting. One open command wait per device (a newer one replaces it),
+ * and a list version per account that any change bumps, so a remote waiting on
+ * the list hears about it at once.
+ */
+const commandWaiters = new Map<string, () => void>();
+const listWaiters = new Map<string, Set<() => void>>();
+const listVersions = new Map<string, number>();
+const MAX_LIST_WAITERS = 12;
+
+const waitKey = (userId: string, deviceId: string) => `${userId}:${deviceId}`;
+
+function wakeCommands(userId: string, deviceId: string) {
+  const wake = commandWaiters.get(waitKey(userId, deviceId));
+  if (wake) wake();
+}
+
+function bumpList(userId: string) {
+  listVersions.set(userId, (listVersions.get(userId) ?? 0) + 1);
+  const waiting = listWaiters.get(userId);
+  if (waiting) for (const wake of [...waiting]) wake();
+}
+
+export function listVersion(userId: string): number {
+  return listVersions.get(userId) ?? 0;
+}
+
+/** Resolves when woken or after `ms`; `onAbort` lets a closed request stop waiting early. */
+function sleepUntilWoken(register: (wake: () => void) => () => void, ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      unregister();
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    const unregister = register(finish);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
 
 function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '';
@@ -147,6 +199,7 @@ function cleanState(raw: unknown): DeviceState | null {
     queue,
     offset: Math.round(num(r.offset, 0, 100_000, 0)),
     index: Math.round(num(r.index, -1, MAX_QUEUE, -1)),
+    ack: typeof r.ack === 'string' && /^\d{1,20}$/.test(r.ack) ? r.ack : null,
     reportedAt: new Date().toISOString(),
   };
 }
@@ -255,20 +308,102 @@ export async function reportDevice(
     [userId, deviceId, suggestedName, kind, controllable, state ? JSON.stringify(state) : null],
   );
 
-  const claimed = controllable
-    ? await pool.query<{ id: string; command: DeviceCommandName; args: Record<string, unknown> | null }>(
-        `DELETE FROM device_commands
-          WHERE user_id = $1 AND device_id = $2 AND created_at > now() - make_interval(secs => $3)
-          RETURNING id, command, args`,
-        [userId, deviceId, COMMAND_TTL_SECONDS],
-      )
-    : { rows: [] };
-
+  bumpList(userId);
   return {
-    commands: claimed.rows.sort((a, b) => Number(a.id) - Number(b.id)).map((r) => ({ id: String(r.id), command: r.command, args: r.args })),
+    commands: controllable ? await claimCommands(userId, deviceId) : [],
     controlled: rows[0]?.controlled ?? false,
     name: rows[0]?.name ?? suggestedName,
   };
+}
+
+/**
+ * Takes the device's waiting commands (each is handed over once). "Play" and
+ * "add" carry the full tracks, so the device can start straight away instead
+ * of asking the server what the ids are first.
+ */
+async function claimCommands(userId: string, deviceId: string): Promise<DeviceCommand[]> {
+  const { rows } = await pool.query<{ id: string; command: DeviceCommandName; args: Record<string, unknown> | null }>(
+    `DELETE FROM device_commands
+      WHERE user_id = $1 AND device_id = $2 AND created_at > now() - make_interval(secs => $3)
+      RETURNING id, command, args`,
+    [userId, deviceId, COMMAND_TTL_SECONDS],
+  );
+  return rows
+    .sort((a, b) => Number(a.id) - Number(b.id))
+    .map((r) => {
+      let args = r.args;
+      if ((r.command === 'playTracks' || r.command === 'queueAdd') && args && Array.isArray(args.trackIds)) {
+        args = { ...args, tracks: lookupTracks({ ids: args.trackIds }) };
+      }
+      return { id: String(r.id), command: r.command, args };
+    });
+}
+
+/**
+ * A device's long-poll: answers as soon as a command for it is waiting, or
+ * empty after WAIT_MS. Only a device that has checked in and allows control
+ * receives anything.
+ */
+export async function waitForCommands(userId: string, rawDeviceId: unknown, signal?: AbortSignal): Promise<{ commands: DeviceCommand[] }> {
+  const deviceId = checkDeviceId(rawDeviceId);
+  const allowed = async () => {
+    const { rows } = await pool.query<{ controllable: boolean }>(
+      'SELECT controllable FROM user_devices WHERE user_id = $1 AND device_id = $2',
+      [userId, deviceId],
+    );
+    return rows[0]?.controllable === true;
+  };
+  if (!(await allowed())) {
+    await sleepUntilWoken(() => () => undefined, WAIT_MS, signal);
+    return { commands: [] };
+  }
+  const now = await claimCommands(userId, deviceId);
+  if (now.length > 0 || signal?.aborted) return { commands: now };
+
+  const key = waitKey(userId, deviceId);
+  await sleepUntilWoken(
+    (wake) => {
+      // A newer wait from the same device replaces this one.
+      commandWaiters.get(key)?.();
+      commandWaiters.set(key, wake);
+      return () => {
+        if (commandWaiters.get(key) === wake) commandWaiters.delete(key);
+      };
+    },
+    WAIT_MS,
+    signal,
+  );
+  return { commands: signal?.aborted ? [] : await claimCommands(userId, deviceId) };
+}
+
+/**
+ * A remote's long-poll on the device list: answers at once when the list has
+ * changed since `since`, otherwise when it next changes or after WAIT_MS.
+ */
+export async function waitForDevices(
+  userId: string,
+  since: unknown,
+  signal?: AbortSignal,
+): Promise<{ devices: Device[]; version: number }> {
+  const seen = Number(since);
+  if (Number.isFinite(seen) && seen === listVersion(userId)) {
+    const set = listWaiters.get(userId) ?? new Set<() => void>();
+    listWaiters.set(userId, set);
+    if (set.size < MAX_LIST_WAITERS) {
+      await sleepUntilWoken(
+        (wake) => {
+          set.add(wake);
+          return () => {
+            set.delete(wake);
+            if (set.size === 0) listWaiters.delete(userId);
+          };
+        },
+        WAIT_MS,
+        signal,
+      );
+    }
+  }
+  return { devices: await listDevices(userId), version: listVersion(userId) };
 }
 
 /** The member's devices that have checked in recently. */
@@ -283,7 +418,7 @@ export async function listDevices(userId: string): Promise<Device[]> {
   return rows.map(toDevice);
 }
 
-export async function sendCommand(userId: string, targetId: string, body: unknown): Promise<void> {
+export async function sendCommand(userId: string, targetId: string, body: unknown): Promise<string> {
   const deviceId = checkDeviceId(targetId);
   const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
   const command = b.command as DeviceCommandName;
@@ -299,12 +434,12 @@ export async function sendCommand(userId: string, targetId: string, body: unknow
   );
   if (target.rowCount === 0) throw new AuthError('That device isn’t available right now.', 404, 'device_gone');
 
-  await pool.query('INSERT INTO device_commands (user_id, device_id, command, args) VALUES ($1, $2, $3, $4)', [
-    userId,
-    deviceId,
-    command,
-    args ? JSON.stringify(args) : null,
-  ]);
+  const inserted = await pool.query<{ id: string }>(
+    'INSERT INTO device_commands (user_id, device_id, command, args) VALUES ($1, $2, $3, $4) RETURNING id',
+    [userId, deviceId, command, args ? JSON.stringify(args) : null],
+  );
+  wakeCommands(userId, deviceId);
+  return String(inserted.rows[0]!.id);
 }
 
 export async function renameDevice(userId: string, targetId: string, body: unknown): Promise<Device> {
@@ -317,6 +452,7 @@ export async function renameDevice(userId: string, targetId: string, body: unkno
     [userId, deviceId, name],
   );
   if (!rows[0]) throw new AuthError('Device not found.', 404, 'not_found');
+  bumpList(userId);
   return toDevice(rows[0]);
 }
 
@@ -324,6 +460,7 @@ export async function forgetDevice(userId: string, targetId: string): Promise<vo
   const deviceId = checkDeviceId(targetId);
   await pool.query('DELETE FROM device_commands WHERE user_id = $1 AND device_id = $2', [userId, deviceId]);
   await pool.query('DELETE FROM user_devices WHERE user_id = $1 AND device_id = $2', [userId, deviceId]);
+  bumpList(userId);
 }
 
 /** The library's tracks for up to 500 ids, in the order given; unknown ids are skipped. */

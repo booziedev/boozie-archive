@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowDownToLine, Globe, Laptop, MonitorSpeaker, Smartphone, X } from 'lucide-react';
+import { ArrowDownToLine, Globe, Laptop, MonitorSpeaker, Smartphone, Volume1, Volume2, X } from 'lucide-react';
+
+import { usePlayer } from '../context/PlayerContext';
 
 import { useDevices } from '../context/DevicesContext';
 import type { Device, DeviceKind } from '../lib/types';
@@ -119,6 +121,8 @@ export function DevicesDialog({ onClose }: { onClose: () => void }) {
               );
             })}
           </ul>
+
+          {controlling && <RemoteVolume />}
 
           <p className="border-t border-white/5 px-4 py-3 text-xs leading-relaxed text-zinc-500">
             {lastError ??
@@ -274,5 +278,41 @@ export function DevicesSettingsSection() {
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * The controlled device's volume. The player bar's slider does the same on a
+ * wide screen; this is the one a phone browser can reach.
+ */
+function RemoteVolume() {
+  const { volume, setVolume } = usePlayer();
+  const { controlling } = useDevices();
+  const [draft, setDraft] = useState<number | null>(null);
+  const shown = draft ?? volume;
+  return (
+    <div className="flex items-center gap-3 border-t border-white/5 px-4 py-3">
+      <Volume1 size={16} className="shrink-0 text-zinc-500" />
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={shown}
+        aria-label={`Volume on ${controlling?.name ?? 'the other device'}`}
+        onChange={(event) => setDraft(Number(event.target.value))}
+        onPointerUp={() => {
+          if (draft !== null) setVolume(draft);
+          setDraft(null);
+        }}
+        onKeyUp={() => {
+          if (draft !== null) setVolume(draft);
+          setDraft(null);
+        }}
+        className="h-1 flex-1 cursor-pointer accent-accent-500"
+      />
+      <Volume2 size={16} className="shrink-0 text-zinc-500" />
+      <span className="w-9 shrink-0 text-right text-xs tabular-nums text-zinc-400">{Math.round(shown * 100)}%</span>
+    </div>
   );
 }

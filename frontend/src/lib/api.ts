@@ -754,9 +754,18 @@ export const mediaUrl = {
 export const devicesApi = {
   reportDevice: (body: { deviceId: string; name: string; kind: DeviceKind; controllable: boolean; state: Omit<DeviceState, 'reportedAt'> | null }) =>
     jsonRequest<{ commands: DeviceCommand[]; controlled: boolean; name: string }>('/api/devices/self', 'PUT', body),
-  devices: () => request<{ devices: Device[] }>('/api/devices'),
+  devices: () => request<{ devices: Device[]; version: number }>('/api/devices'),
+  /** Long-poll: answers when the list changes after `since`, or after ~20 s. */
+  devicesWait: (since: number | undefined, signal: AbortSignal) =>
+    request<{ devices: Device[]; version: number }>(
+      since === undefined ? '/api/devices' : `/api/devices?since=${since}`,
+      { signal },
+    ),
+  /** Long-poll: this device's commands, the moment one arrives (or empty after ~20 s). */
+  waitCommands: (deviceId: string, signal: AbortSignal) =>
+    request<{ commands: DeviceCommand[] }>(`/api/devices/self/commands?deviceId=${encodeURIComponent(deviceId)}`, { signal }),
   sendDeviceCommand: (deviceId: string, command: DeviceCommandName, args?: Record<string, unknown>) =>
-    jsonRequest<{ ok: true }>(`/api/devices/${encodeURIComponent(deviceId)}/commands`, 'POST', { command, args }),
+    jsonRequest<{ ok: true; id: string }>(`/api/devices/${encodeURIComponent(deviceId)}/commands`, 'POST', { command, args }),
   renameDevice: (deviceId: string, name: string) =>
     jsonRequest<{ device: Device }>(`/api/devices/${encodeURIComponent(deviceId)}`, 'PATCH', { name }),
   forgetDevice: (deviceId: string) => jsonRequest<{ ok: true }>(`/api/devices/${encodeURIComponent(deviceId)}`, 'DELETE'),

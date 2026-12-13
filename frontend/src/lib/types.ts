@@ -805,6 +805,8 @@ export interface DeviceState {
   queue: DeviceQueueItem[];
   offset: number;
   index: number;
+  /** The last command this device carried out. */
+  ack: string | null;
   reportedAt: string;
 }
 
