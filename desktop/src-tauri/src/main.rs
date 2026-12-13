@@ -31,10 +31,20 @@ const START_PAGE: &str = "http://tauri.localhost/index.html";
 /*
  * WebView2 flags. Setting any replaces Tauri's own defaults, so those are
  * repeated first. Hardware media keys (and the Windows media flyout) are
- * driven by the site's Media Session metadata.
+ * driven by the site's Media Session metadata. Autoplay is allowed so a
+ * command from your phone can start music here even before anyone has
+ * clicked in this window; a browser tab would refuse until then.
  */
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-    --enable-features=HardwareMediaKeyHandling,MediaSessionService";
+    --enable-features=HardwareMediaKeyHandling,MediaSessionService \
+    --autoplay-policy=no-user-gesture-required";
+
+/*
+ * Tells the archive's pages they're in the Windows app, so it lists itself to
+ * your other devices as one (frontend context/DevicesContext.tsx). A plain
+ * flag: it grants the page nothing.
+ */
+const DESKTOP_FLAG: &str = "window.__BOOZIE_DESKTOP__ = true;";
 
 #[derive(Default)]
 struct Shared {
@@ -176,6 +186,7 @@ fn main() {
                 .theme(Some(tauri::Theme::Dark))
                 .visible(false)
                 .additional_browser_args(BROWSER_ARGS)
+                .initialization_script(DESKTOP_FLAG)
                 .on_navigation(move |url| {
                     if is_local(url) {
                         return true;

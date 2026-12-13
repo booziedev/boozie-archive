@@ -121,8 +121,13 @@ import kotlinx.coroutines.withContext
 @Composable
 fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val s by Playback.state.collectAsState()
-    val track = s.track ?: return
+    val controlling by dev.boozie.archive.playback.Devices.controlling.collectAsState()
     val accent = LocalAccent.current
+    val track = s.track ?: run {
+        // Remote-controlling a device with nothing loaded: keep a way back.
+        controlling?.let { device -> RemoteIdleBar(device.name, modifier) }
+        return
+    }
     Column(
         modifier
             .padding(horizontal = 8.dp, vertical = 6.dp)
@@ -137,7 +142,12 @@ fun MiniPlayer(onOpen: () -> Unit, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title.ifBlank { "Untitled" }, color = Zinc.c100, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, color = Zinc.c400, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val remote = s.remoteName
+                if (remote != null) {
+                    Text("Playing on $remote", color = accent.c300, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(track.artist, color = Zinc.c400, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             if (!track.isRadio) HeartButton("track", track.id, size = 22.dp)
             PlayPauseButton(s.isPlaying, s.isBuffering, size = 42, onClick = Playback::toggle)
@@ -296,8 +306,13 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Zinc.c100, modifier = Modifier.size(30.dp)) }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (party != null && party?.isHost == false) "LISTENING ALONG" else "PLAYING FROM",
-                        color = Zinc.c400, style = MaterialTheme.typography.labelSmall,
+                        when {
+                            s.remoteName != null -> "PLAYING ON ${s.remoteName?.uppercase()}"
+                            party != null && party?.isHost == false -> "LISTENING ALONG"
+                            else -> "PLAYING FROM"
+                        },
+                        color = if (s.remoteName != null) accent.c300 else Zinc.c400, style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         if (party != null && party?.isHost == false) (party?.hostDisplayName ?: party?.hostUsername ?: "") else track.album.ifBlank { "The archive" },
@@ -305,6 +320,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                         modifier = Modifier.clickable(enabled = track.albumId.isNotBlank()) { onClose(); nav.album(track.albumId) },
                     )
                 }
+                dev.boozie.archive.ui.components.DevicesButton(size = 22.dp, tint = Zinc.c100)
                 IconButton(onClick = { Sheets.open(track) }) { Icon(Icons.Rounded.MoreHoriz, "More", tint = Zinc.c100) }
             }
 
@@ -486,4 +502,23 @@ private fun QueueRow(track: Track, current: Boolean, onClick: () -> Unit, onRemo
         }
         if (onRemove != null) IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, "Remove", tint = Zinc.c500) }
     }
+}
+
+/** The mini player's place while remote-controlling a device that has nothing playing. */
+@Composable
+private fun RemoteIdleBar(name: String, modifier: Modifier) {
+    val accent = LocalAccent.current
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier.padding(horizontal = 8.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp))
+            .background(Ink.c800.copy(alpha = 0.97f)).border(1.dp, accent.c500.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+            .clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Playing on $name", color = accent.c200, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Nothing's playing there yet. Start something and it plays there.", color = Zinc.c500, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    if (open) dev.boozie.archive.ui.components.DevicesSheet(onDismiss = { open = false })
 }

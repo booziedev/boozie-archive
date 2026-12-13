@@ -69,4 +69,20 @@ object Prefs {
     var queueJson: String?
         get() = sp.getString("queue", null)
         set(v) { sp.edit().putString("queue", v).apply() }
+
+    /** This install's id among the member's devices (remote control); made up once. */
+    val deviceId: String
+        get() = sp.getString("deviceId", null)?.takeIf { it.length >= 12 } ?: java.util.UUID.randomUUID().toString().replace("-", "").also {
+            sp.edit().putString("deviceId", it).apply()
+        }
+
+    private val _controllable = MutableStateFlow(true)
+    /** Whether the member's other devices may control this one. */
+    val controllable: StateFlow<Boolean> get() {
+        if (::sp.isInitialized && !controllableLoaded) { _controllable.value = sp.getBoolean("controllable", true); controllableLoaded = true }
+        return _controllable
+    }
+    private var controllableLoaded = false
+    fun setControllable(on: Boolean) { _controllable.value = on; sp.edit().putBoolean("controllable", on).apply() }
+
 }

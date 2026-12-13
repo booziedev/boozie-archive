@@ -113,6 +113,7 @@ fun HomeTopBar() {
             Text("Search the archive", color = Zinc.c500, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.width(4.dp))
+        dev.boozie.archive.ui.components.DevicesButton()
         IconButton(onClick = { nav.go("home/edit") }) {
             Icon(Icons.Rounded.Tune, "Edit home", tint = LocalAccent.current.c300)
         }

@@ -34,6 +34,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -68,10 +71,22 @@ object Playback {
         val repeat: Int = Player.REPEAT_MODE_OFF,
         val error: String? = null,
         val local: Boolean = false,
+        /** Set while this shows another device being remote-controlled ([Devices]). */
+        val remoteName: String? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
-    val state: StateFlow<UiState> = _state.asStateFlow()
+    /** This phone's own playback, even while it's a remote for another device. */
+    val localState: StateFlow<UiState> = _state.asStateFlow()
+    /**
+     * What the screens show: this phone's playback, or, while it remote-controls
+     * another device, that device's. Every action below goes the same way.
+     */
+    val state: StateFlow<UiState> = combine(_state, Devices.remoteState) { local, remote -> remote ?: local }
+        .stateIn(AppScope, SharingStarted.Eagerly, UiState())
+
+    /** Where this phone's own track is now, to the millisecond. */
+    fun positionNow(): Long = controller?.currentPosition?.coerceAtLeast(0) ?: _state.value.positionMs
 
     private val _party = MutableStateFlow<PartyState?>(null)
     /** The listen-along session this account is hosting or following. */
@@ -107,6 +122,7 @@ object Playback {
             MediaItems.trackOf(c.currentMediaItem)?.let { onTrackStarted(it) }
             startTicker()
             startPresence()
+            Devices.start(appContext)
         }, ContextCompat.getMainExecutor(appContext))
 
         AppScope.launch { Prefs.replayGain.collect { applyVolume() } }
@@ -115,19 +131,24 @@ object Playback {
 
     // ------------------------------------------------------------ commands
 
-    fun play(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean = false) {
+    fun play(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean = false, startMs: Long = 0L) {
+        if (Devices.routing) {
+            val list = tracks.filter { it.id.isNotBlank() }
+            return Devices.remotePlay(if (shuffle) list.shuffled() else list, if (shuffle) 0 else startIndex, startMs)
+        }
         val c = controller ?: return
         val playable = tracks.filter { it.id.isNotBlank() }
         if (playable.isEmpty()) return
         leaveFollowing()
         val start = if (shuffle) playable.indices.random() else startIndex.coerceIn(0, playable.lastIndex)
         c.shuffleModeEnabled = shuffle
-        c.setMediaItems(playable.map(MediaItems::build), start, 0L)
+        c.setMediaItems(playable.map(MediaItems::build), start, startMs.coerceAtLeast(0L))
         c.prepare()
         c.play()
     }
 
     fun playNext(tracks: List<Track>) {
+        if (Devices.routing) { Devices.remoteAdd(tracks, next = true); _notices.tryEmit("Playing next there"); return }
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(tracks)
         c.addMediaItems(c.currentMediaItemIndex + 1, tracks.map(MediaItems::build))
@@ -135,6 +156,7 @@ object Playback {
     }
 
     fun addToQueue(tracks: List<Track>) {
+        if (Devices.routing) { Devices.remoteAdd(tracks, next = false); _notices.tryEmit("Added to the queue there"); return }
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(tracks)
         c.addMediaItems(tracks.map(MediaItems::build))
@@ -142,6 +164,7 @@ object Playback {
     }
 
     fun toggle() {
+        if (Devices.routing) return Devices.remoteToggle()
         val c = controller ?: return
         if (c.isPlaying) c.pause() else {
             if (holdActive()) return
@@ -151,37 +174,58 @@ object Playback {
         }
     }
 
-    fun next() { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
+    fun next() {
+        if (Devices.routing) return Devices.remoteNext()
+        controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
+    }
 
     /** Back restarts the track after three seconds, like every player. */
-    fun previous() { controller?.seekToPrevious() }
+    fun previous() {
+        if (Devices.routing) return Devices.remotePrevious()
+        controller?.seekToPrevious()
+    }
 
-    fun seekTo(ms: Long) { controller?.seekTo(ms.coerceAtLeast(0)) }
+    fun seekTo(ms: Long) {
+        if (Devices.routing) return Devices.remoteSeek(ms.coerceAtLeast(0))
+        controller?.seekTo(ms.coerceAtLeast(0))
+    }
 
     fun skipTo(index: Int) {
+        if (Devices.routing) return Devices.remoteJump(index)
         val c = controller ?: return
         if (index in 0 until c.mediaItemCount) { c.seekToDefaultPosition(index); c.play() }
     }
 
     fun removeAt(index: Int) {
+        if (Devices.routing) return Devices.remoteRemove(index)
         val c = controller ?: return
         if (index in 0 until c.mediaItemCount) c.removeMediaItem(index)
     }
 
     fun move(from: Int, to: Int) {
+        if (Devices.routing) return Devices.remoteMove(from, to)
         val c = controller ?: return
         if (from in 0 until c.mediaItemCount && to in 0 until c.mediaItemCount) c.moveMediaItem(from, to)
     }
 
     fun clearUpNext() {
+        if (Devices.routing) return
         val c = controller ?: return
         val i = c.currentMediaItemIndex
         if (i + 1 < c.mediaItemCount) c.removeMediaItems(i + 1, c.mediaItemCount)
     }
 
-    fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+    fun toggleShuffle() {
+        if (Devices.routing) return Devices.remoteShuffle()
+        controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    }
+
+    fun setShuffle(on: Boolean) { controller?.shuffleModeEnabled = on }
+
+    fun setRepeat(mode: Int) { controller?.repeatMode = mode }
 
     fun cycleRepeat() {
+        if (Devices.routing) return Devices.remoteRepeat()
         controller?.let {
             it.repeatMode = when (it.repeatMode) {
                 Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -192,6 +236,7 @@ object Playback {
     }
 
     fun stop() {
+        if (Devices.routing) { if (state.value.isPlaying) Devices.remoteToggle(); return }
         leaveFollowing()
         controller?.let { it.stop(); it.clearMediaItems() }
         Prefs.queueJson = null
@@ -322,6 +367,7 @@ object Playback {
                     (current != null && dev.boozie.archive.data.Downloads.ids.value.contains(current.id)),
             )
         }
+        Devices.nudge()
     }
 
     private fun startTicker() {

@@ -607,3 +607,54 @@ data class GenreCount(val name: String = "", val count: Int = 0)
 
 @Serializable
 data class QualityOption(val key: String = "", val label: String = "", val count: Int = 0)
+
+// ------------------------------------------------------------ devices (remote control)
+
+@Serializable
+data class DeviceQueueItem(val id: String = "", val title: String = "", val artist: String = "", val coverId: String? = null)
+
+/** What a device reports it's doing; the twin of DeviceState in backend lib/devices.ts. */
+@Serializable
+data class DeviceState(
+    val trackId: String? = null,
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val albumId: String? = null,
+    val coverId: String? = null,
+    val durationMs: Long = 0,
+    val positionMs: Long = 0,
+    val playing: Boolean = false,
+    val volume: Double = 1.0,
+    val shuffle: Boolean = false,
+    val repeat: String = "off",
+    val queue: List<DeviceQueueItem> = emptyList(),
+    val offset: Int = 0,
+    val index: Int = -1,
+    val reportedAt: String = "",
+)
+
+@Serializable
+data class Device(
+    val id: String = "",
+    val name: String = "",
+    val kind: String = "web",
+    val controllable: Boolean = true,
+    val state: DeviceState? = null,
+    val seenAt: String = "",
+)
+
+@Serializable
+data class DeviceCommand(val id: String = "", val command: String = "", val args: kotlinx.serialization.json.JsonObject? = null)
+
+@Serializable
+data class DeviceReportResult(val commands: List<DeviceCommand> = emptyList(), val controlled: Boolean = false, val name: String = "")
+
+@Serializable
+data class DevicesEnvelope(val devices: List<Device> = emptyList())
+
+@Serializable
+data class DeviceEnvelope(val device: Device = Device())
+
+@Serializable
+data class TracksEnvelope(val tracks: List<Track> = emptyList())

@@ -1,5 +1,6 @@
 package dev.boozie.archive.ui.screens
 
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -169,6 +170,8 @@ fun SettingsScreen() {
                 )
             }
 
+            Section("Devices") { DevicesSettings() }
+
             Section("Downloads") {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -257,6 +260,69 @@ fun SettingsScreen() {
                 }
             },
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel", color = Zinc.c400) } },
+        )
+    }
+}
+
+/** Settings › Devices: this phone's name and whether it can be controlled, and the others. */
+@Composable
+private fun DevicesSettings() {
+    val devices by dev.boozie.archive.playback.Devices.devices.collectAsState()
+    val name by dev.boozie.archive.playback.Devices.name.collectAsState()
+    val controllable by Prefs.controllable.collectAsState()
+    val scope = rememberCoroutineScope()
+    var renaming by remember { mutableStateOf<Pair<String, String>?>(null) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        dev.boozie.archive.playback.Devices.watch(true)
+        onDispose { dev.boozie.archive.playback.Devices.watch(false) }
+    }
+    val me = dev.boozie.archive.playback.Devices.id
+
+    Row(
+        Modifier.fillMaxWidth().clickable { renaming = me to name }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Zinc.c100, style = MaterialTheme.typography.titleSmall)
+            Text("This phone · tap to rename", color = Zinc.c500, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    ToggleRow(
+        "Let my other devices control this phone",
+        "When off, this phone is hidden from your other devices and ignores their controls.",
+        controllable, Prefs::setControllable,
+    )
+    devices.filter { it.id != me }.forEach { device ->
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(dev.boozie.archive.ui.components.deviceIcon(device.kind), null, tint = Zinc.c500, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(device.name, color = Zinc.c100, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(dev.boozie.archive.ui.components.deviceLine(device), color = Zinc.c500, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+            TextButton(onClick = { renaming = device.id to device.name }) { Text("Rename", color = Zinc.c300) }
+            TextButton(onClick = { scope.launch { runCatching { dev.boozie.archive.playback.Devices.forget(device.id) } } }) {
+                Text("Forget", color = Zinc.c500)
+            }
+        }
+    }
+
+    renaming?.let { (id, current) ->
+        var draft by remember(id) { mutableStateOf(current) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename device") },
+            text = {
+                OutlinedTextField(draft, { draft = it.take(60) }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val next = draft.trim()
+                    renaming = null
+                    if (next.isNotEmpty()) scope.launch { runCatching { dev.boozie.archive.playback.Devices.rename(id, next) } }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
         )
     }
 }

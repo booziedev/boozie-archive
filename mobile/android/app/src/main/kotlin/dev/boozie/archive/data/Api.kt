@@ -236,4 +236,20 @@ object Api {
         Core.get<Page<Album>>("/api/albums?genre=${Core.enc(genre)}&sort=random&limit=$limit").items
 
     suspend fun genres(): List<GenreCount> = Core.get("/api/genres")
+
+    // ---------------------------------------------------------------- devices (remote control)
+    suspend fun reportDevice(body: String): DeviceReportResult = Core.send("PUT", "/api/devices/self", body)
+    suspend fun devices(): List<Device> = Core.get<DevicesEnvelope>("/api/devices", cache = false).devices
+    suspend fun sendDeviceCommand(deviceId: String, command: String, args: kotlinx.serialization.json.JsonObject? = null) {
+        val body = buildJsonObject { put("command", command); if (args != null) put("args", args) }.toString()
+        Core.sendRaw("POST", "/api/devices/${Core.enc(deviceId)}/commands", body)
+    }
+    suspend fun renameDevice(deviceId: String, name: String): Device =
+        Core.send<DeviceEnvelope>("PATCH", "/api/devices/${Core.enc(deviceId)}", buildJsonObject { put("name", name) }.toString()).device
+    suspend fun forgetDevice(deviceId: String) { Core.sendRaw("DELETE", "/api/devices/${Core.enc(deviceId)}") }
+    suspend fun lookupTracks(ids: List<String>): List<Track> {
+        val body = buildJsonObject { put("ids", kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })) }.toString()
+        return Core.send<TracksEnvelope>("POST", "/api/devices/tracks", body).tracks
+    }
+
 }

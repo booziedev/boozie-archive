@@ -97,6 +97,7 @@ object Session {
         Core.native.clearSession()
         Hearts.clear()
         Me.clear()
+        dev.boozie.archive.playback.Devices.reset()
         _state.value = State.SignedOut
     }
 
