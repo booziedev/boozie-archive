@@ -415,7 +415,12 @@ app, Android app) has a random device id and checks in with `PUT /api/devices/se
 whether it may be controlled, and a capped snapshot of its playback (track, position, a ≤300-entry queue
 window with `offset`). The same request claims the commands queued for it. Another device of the **same
 account** lists devices (`GET /api/devices`) and queues commands (`POST /api/devices/:id/commands`,
-rate-limited per account). Polling only: 15 s normally, 1 s for a minute after a command (`controlled_until`).
+rate-limited per account). No sockets: delivery is by **long-poll**. A device keeps
+`GET /api/devices/self/commands` open and the server answers the moment a command lands (in-memory
+waiters, safe because there is one process; ~20 s timeout, then it asks again). A remote long-polls
+`GET /api/devices?since=<version>`, which any report bumps. "Play"/"add" commands carry the full tracks.
+Devices report `ack` (last command carried out); remotes show a prediction of each action until the ack
+arrives. Check-ins (15 s, and on every local change) remain the fallback.
 
 - Site: `context/DevicesContext.tsx`. While remote-controlling, it supplies a stand-in player through
   `PlayerOverrideProvider`, so every `usePlayer()` drives the other device. Anything about this device's
