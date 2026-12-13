@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
-import { api } from '../lib/api';
+import { devicesApi as api } from '../lib/api';
 import type { Device, DeviceCommand, DeviceCommandName, DeviceKind, DeviceState, Track } from '../lib/types';
 import { useAuth } from './AuthContext';
 import { PlayerOverrideProvider, useLocalPlayer } from './PlayerContext';
@@ -479,8 +479,8 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
     const received = fresh.positionMs !== undefined && patch ? patch.at : receivedRef.current?.at ?? Date.now();
     const seconds = () => positionNow(s, received);
     const queue = s.queue.map((item) => trackMap.get(item.id) ?? stubTrack(item));
-    const current =
-      (s.trackId && trackMap.get(s.trackId)) ||
+    const current: Track | null =
+      (s.trackId ? trackMap.get(s.trackId) : undefined) ??
       (s.trackId
         ? stubTrack(
             { id: s.trackId, title: s.title, artist: s.artist, coverId: s.coverId },

@@ -636,16 +636,6 @@ export const home = {
   saveLayout: (layout: Layout) => jsonRequest<{ layout: Layout }>('/api/home/layout', 'PUT', { layout }),
   resetLayout: () => jsonRequest<{ layout: Layout }>('/api/home/layout', 'DELETE'),
 
-  // Remote control between your own devices.
-  reportDevice: (body: { deviceId: string; name: string; kind: DeviceKind; controllable: boolean; state: Omit<DeviceState, 'reportedAt'> | null }) =>
-    jsonRequest<{ commands: DeviceCommand[]; controlled: boolean; name: string }>('/api/devices/self', 'PUT', body),
-  devices: () => request<{ devices: Device[] }>('/api/devices'),
-  sendDeviceCommand: (deviceId: string, command: DeviceCommandName, args?: Record<string, unknown>) =>
-    jsonRequest<{ ok: true }>(`/api/devices/${encodeURIComponent(deviceId)}/commands`, 'POST', { command, args }),
-  renameDevice: (deviceId: string, name: string) =>
-    jsonRequest<{ device: Device }>(`/api/devices/${encodeURIComponent(deviceId)}`, 'PATCH', { name }),
-  forgetDevice: (deviceId: string) => jsonRequest<{ ok: true }>(`/api/devices/${encodeURIComponent(deviceId)}`, 'DELETE'),
-  lookupTracks: (ids: string[]) => jsonRequest<{ tracks: Track[] }>('/api/devices/tracks', 'POST', { ids }),
   rediscover: (limit = 12) => request<{ albums: Album[] }>(`/api/home/rediscover?limit=${limit}`),
   onThisDay: (limit = 8) => request<{ plays: { track: Track; playedAt: string }[] }>(`/api/home/on-this-day?limit=${limit}`),
 };
@@ -755,4 +745,17 @@ export const mediaUrl = {
   /** A digital booklet, addressed by its position in the album's list. */
   booklet: (albumId: string, index: number) =>
     apiUrl(`/api/booklet/${encodeURIComponent(albumId)}/${index}`),
+};
+
+/** Remote control between your own devices (backend lib/devices.ts). */
+export const devicesApi = {
+  reportDevice: (body: { deviceId: string; name: string; kind: DeviceKind; controllable: boolean; state: Omit<DeviceState, 'reportedAt'> | null }) =>
+    jsonRequest<{ commands: DeviceCommand[]; controlled: boolean; name: string }>('/api/devices/self', 'PUT', body),
+  devices: () => request<{ devices: Device[] }>('/api/devices'),
+  sendDeviceCommand: (deviceId: string, command: DeviceCommandName, args?: Record<string, unknown>) =>
+    jsonRequest<{ ok: true }>(`/api/devices/${encodeURIComponent(deviceId)}/commands`, 'POST', { command, args }),
+  renameDevice: (deviceId: string, name: string) =>
+    jsonRequest<{ device: Device }>(`/api/devices/${encodeURIComponent(deviceId)}`, 'PATCH', { name }),
+  forgetDevice: (deviceId: string) => jsonRequest<{ ok: true }>(`/api/devices/${encodeURIComponent(deviceId)}`, 'DELETE'),
+  lookupTracks: (ids: string[]) => jsonRequest<{ tracks: Track[] }>('/api/devices/tracks', 'POST', { ids }),
 };

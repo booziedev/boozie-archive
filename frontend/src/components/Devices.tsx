@@ -89,7 +89,7 @@ export function DevicesDialog({ onClose }: { onClose: () => void }) {
                     }`}
                   >
                     {device.state?.coverId ? (
-                      <CoverImage id={device.state.coverId} name={device.state.title} size={96} rounded="rounded-lg" className="h-9 w-9 shrink-0" />
+                      <CoverImage id={device.state.coverId} name={device.state.title} size={128} rounded="rounded-lg" className="h-9 w-9 shrink-0" />
                     ) : (
                       <DeviceIcon kind={device.kind} className={active ? 'text-accent-400' : 'text-zinc-400'} />
                     )}
