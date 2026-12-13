@@ -9,6 +9,7 @@ import dev.boozie.archive.data.AppScope
 import dev.boozie.archive.data.Core
 import dev.boozie.archive.data.Device
 import dev.boozie.archive.data.DeviceCommand
+import dev.boozie.archive.data.DeviceQueueItem
 import dev.boozie.archive.data.DeviceState
 import dev.boozie.archive.data.Prefs
 import dev.boozie.archive.data.Session
@@ -25,17 +26,18 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.contentOrNull
 import java.time.Instant
 import kotlin.math.roundToInt
 
@@ -43,15 +45,17 @@ import kotlin.math.roundToInt
  * Remote control between the member's own devices — the twin of the site's
  * context/DevicesContext.tsx, against the same API (backend lib/devices.ts).
  *
- *  1. Being a device: this phone reports itself and what it's playing, and
- *     carries out commands sent by another device of the same account. It
- *     checks in every 15 s, every second while it's being controlled, and
- *     soon after anything changes here.
+ *  1. Being a device: this phone keeps one long-poll open that the server
+ *     answers the moment a command arrives, carries it out, and reports its
+ *     state straight back. It also checks in every 15 s and soon after
+ *     anything changes here.
  *
  *  2. Being a remote: pick another device and [Playback] drives it instead —
  *     its state becomes the one every screen shows ([remoteState]), and every
- *     play, skip and queue action becomes a command. The phone's own audio
- *     pauses meanwhile.
+ *     play, skip and queue action becomes a command. Each action shows at once
+ *     as a prediction that stays until the device reports that command done.
+ *     The device list is long-polled, so its reports arrive as they're made.
+ *     The phone's own audio pauses meanwhile.
  */
 object Devices {
     private const val QUEUE_WINDOW = 300
@@ -78,41 +82,64 @@ object Devices {
 
     /** True while a command from another device is being carried out here. */
     private var executing = false
-    private var controlled = false
     private var started = false
-    private val nudges = Channel<Unit>(Channel.CONFLATED)
+    private val nudges = Channel<Long>(Channel.CONFLATED)
     private var watchers = 0
-    private var pollJob: Job? = null
+    private var listJob: Job? = null
     private var tickJob: Job? = null
     private var receivedAt = 0L
     private var lastReportedAt = ""
     private val trackCache = HashMap<String, Track>()
-    private var optimistic: Pair<Long, DeviceState>? = null
+    /** The last command carried out here, reported so a remote can drop its prediction. */
+    @Volatile private var ack: String? = null
+
+    /** What the remote shows right after an action, until the device confirms it. */
+    private data class Prediction(val state: DeviceState, val at: Long, val commandId: String?)
+    @Volatile private var prediction: Prediction? = null
 
     fun defaultName(): String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android phone"
 
     // ------------------------------------------------------------ 1. being a device
 
+    private var audioManager: AudioManager? = null
+
     fun start(context: Context) {
         if (started) return
         started = true
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audioManager = audio
+        audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+        // Check-ins: state for remotes, and the fallback route for commands.
+        AppScope.launch {
+            delay(800)
+            while (isActive) {
+                runCatching { reportOnce() }
+                // Sleeps until the next check-in, or until something changes here.
+                val soon = withTimeoutOrNull(15_000L) { nudges.receive() }
+                if (soon != null) delay(soon)
+            }
+        }
+
+        // The command long-poll: the server answers it the moment a command arrives.
         AppScope.launch {
             delay(1500)
+            var backoff = 1000L
             while (isActive) {
-                val wait = runCatching { reportOnce() }.getOrNull()
-                    ?: 15_000L
-                // Sleeps until the next check-in, or until something changes here.
-                withTimeoutOrNull(wait) { nudges.receive(); delay(400) }
+                if (Session.state.value !is Session.State.SignedIn || !Prefs.controllable.value) { delay(3000); continue }
+                runCatching { Api.waitCommands(id) }
+                    .onSuccess { commands ->
+                        backoff = 1000L
+                        runAll(commands)
+                    }
+                    .onFailure {
+                        delay(backoff)
+                        backoff = (backoff * 2).coerceAtMost(15_000L)
+                    }
             }
         }
     }
 
-    /** Something changed on this phone: tell the server soon. */
-    fun nudge() { nudges.trySend(Unit) }
-
-    private var audioManager: AudioManager? = null
+    /** Something changed on this phone: tell the server shortly. */
+    fun nudge(delayMs: Long = 150) { nudges.trySend(delayMs) }
 
     private fun volume(): Double {
         val a = audioManager ?: return 1.0
@@ -126,9 +153,8 @@ object Devices {
         runCatching { a.setStreamVolume(AudioManager.STREAM_MUSIC, (value.coerceIn(0.0, 1.0) * max).roundToInt(), 0) }
     }
 
-    /** One check-in. Returns how long to wait before the next. */
-    private suspend fun reportOnce(): Long {
-        if (Session.state.value !is Session.State.SignedIn) return 15_000
+    private suspend fun reportOnce() {
+        if (Session.state.value !is Session.State.SignedIn) return
         val controllable = Prefs.controllable.value
         val state = if (controllable) withContext(Dispatchers.Main) { buildState() } else null
         val body = buildJsonObject {
@@ -140,12 +166,18 @@ object Devices {
         }.toString()
         val result = Api.reportDevice(body)
         _name.value = result.name.ifBlank { defaultName() }
-        controlled = result.controlled
-        if (result.commands.isNotEmpty()) {
-            for (command in result.commands) runCatching { execute(command) }
-            return 250 // report the result straight back
+        runAll(result.commands)
+    }
+
+    /** Carries out commands in order, then reports straight back. */
+    private suspend fun runAll(commands: List<DeviceCommand>) {
+        if (commands.isEmpty()) return
+        for (command in commands) {
+            runCatching { execute(command) }
+            ack = command.id
         }
-        return if (controlled) 1000 else 15_000
+        // A beat for the player to apply the change before the report describes it.
+        nudge(120)
     }
 
     private fun buildState(): DeviceState? {
@@ -167,11 +199,10 @@ object Devices {
             volume = volume(),
             shuffle = s.shuffle,
             repeat = when (s.repeat) { Player.REPEAT_MODE_ALL -> "all"; Player.REPEAT_MODE_ONE -> "one"; else -> "off" },
-            queue = s.queue.drop(offset).take(QUEUE_WINDOW).map {
-                dev.boozie.archive.data.DeviceQueueItem(it.id, it.title, it.artist, it.artId)
-            },
+            queue = s.queue.drop(offset).take(QUEUE_WINDOW).map { DeviceQueueItem(it.id, it.title, it.artist, it.artId) },
             offset = offset,
             index = s.index - offset,
+            ack = ack,
         )
     }
 
@@ -180,19 +211,28 @@ object Devices {
     private fun JsonObject?.ids(key: String): List<String> =
         runCatching { this?.get(key)?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull() ?: emptyList()
 
+    /** The tracks a command carries (the server sends them along), or looked up if it didn't. */
+    private suspend fun tracksOf(args: JsonObject?): List<Track> {
+        val sent = args?.get("tracks")
+        if (sent is JsonArray) {
+            runCatching { Core.json.decodeFromJsonElement(ListSerializer(Track.serializer()), sent) }.getOrNull()?.let { return it }
+        }
+        return Api.lookupTracks(args.ids("trackIds"))
+    }
+
     private suspend fun execute(command: DeviceCommand) {
         val a = command.args
         when (command.command) {
             "playTracks" -> {
                 val ids = a.ids("trackIds")
-                val tracks = Api.lookupTracks(ids)
+                val tracks = tracksOf(a)
                 if (tracks.isEmpty()) return
                 val wanted = ids.getOrNull(a.int("index"))
                 val start = tracks.indexOfFirst { it.id == wanted }.coerceAtLeast(0)
                 asLocal { Playback.play(tracks, start, startMs = a.long("positionMs")) }
             }
             "queueAdd" -> {
-                val tracks = Api.lookupTracks(a.ids("trackIds"))
+                val tracks = tracksOf(a)
                 val next = a?.get("next")?.jsonPrimitive?.booleanOrNull == true
                 asLocal { if (next) Playback.playNext(tracks) else Playback.addToQueue(tracks) }
             }
@@ -234,55 +274,62 @@ object Devices {
     /** Keeps the device list fresh while something is showing it. */
     fun watch(on: Boolean) {
         watchers = (watchers + if (on) 1 else -1).coerceAtLeast(0)
-        ensurePolling()
+        ensureListening()
     }
 
-    private fun ensurePolling() {
+    /** Long-polls the device list while a remote or the list is showing. */
+    private fun ensureListening() {
         val needed = watchers > 0 || _controlling.value != null
-        if (!needed) { pollJob?.cancel(); pollJob = null; return }
-        if (pollJob?.isActive == true) return
-        pollJob = AppScope.launch {
+        if (!needed) { listJob?.cancel(); listJob = null; return }
+        if (listJob?.isActive == true) return
+        listJob = AppScope.launch {
+            var version: Long? = null
             var goneSince = 0L
-            while (isActive) {
-                runCatching { Api.devices() }.onSuccess { list ->
-                    _devices.value = list
-                    val target = _controlling.value
-                    if (target != null) {
-                        val fresh = list.firstOrNull { it.id == target.id && it.id != id }
-                        if (fresh == null) {
-                            if (goneSince == 0L) goneSince = System.currentTimeMillis()
-                            if (System.currentTimeMillis() - goneSince > 8000) {
-                                control(null)
-                                _error.value = "That device went away, so you're back on this phone."
+            while (isActive && (watchers > 0 || _controlling.value != null)) {
+                runCatching { Api.devicesWait(version) }
+                    .onSuccess { envelope ->
+                        version = envelope.version
+                        _devices.value = envelope.devices
+                        val target = _controlling.value
+                        if (target != null) {
+                            val fresh = envelope.devices.firstOrNull { it.id == target.id && it.id != id }
+                            if (fresh == null) {
+                                if (goneSince == 0L) goneSince = System.currentTimeMillis()
+                                if (System.currentTimeMillis() - goneSince > 8000) {
+                                    control(null)
+                                    _error.value = "That device went away, so you're back on this phone."
+                                }
+                            } else {
+                                goneSince = 0L
+                                _controlling.value = fresh
+                                onRemoteState(fresh.state)
                             }
-                        } else {
-                            goneSince = 0L
-                            _controlling.value = fresh
-                            onRemoteState(fresh.state)
                         }
                     }
-                }
-                delay(if (_controlling.value != null) 1000 else 3000)
-                if (watchers == 0 && _controlling.value == null) break
+                    .onFailure {
+                        version = null
+                        delay(2000)
+                    }
             }
         }
     }
 
     fun control(deviceId: String?) {
         _error.value = null
+        prediction = null
         val target = deviceId?.let { did -> _devices.value.firstOrNull { it.id == did && it.id != id } }
         if (target == null) {
             _controlling.value = null
             remoteState.value = null
             tickJob?.cancel()
-            ensurePolling()
+            ensureListening()
             return
         }
         // This phone goes quiet while it's a remote.
         if (Playback.localState.value.isPlaying) AppScope.launch { asLocal { Playback.toggle() } }
         _controlling.value = target
         onRemoteState(target.state)
-        ensurePolling()
+        ensureListening()
         tickJob?.cancel()
         tickJob = AppScope.launch {
             while (isActive && _controlling.value != null) { delay(500); publishRemote() }
@@ -293,6 +340,11 @@ object Devices {
         if (state != null && state.reportedAt != lastReportedAt) {
             lastReportedAt = state.reportedAt
             receivedAt = System.currentTimeMillis()
+            // The device has carried out the command the prediction was for: show the real thing.
+            val pending = prediction
+            val acked = state.ack?.toLongOrNull()
+            val waitingFor = pending?.commandId?.toLongOrNull()
+            if (acked != null && waitingFor != null && acked >= waitingFor) prediction = null
             val missing = state.queue.map { it.id }.filter { it !in trackCache }
             if (missing.isNotEmpty()) AppScope.launch {
                 runCatching { Api.lookupTracks(missing) }.onSuccess { list ->
@@ -304,10 +356,15 @@ object Devices {
         publishRemote()
     }
 
-    private fun currentRemote(): DeviceState? {
+    /** The device as shown now — the prediction while one is pending — and when its position was true. */
+    private fun shown(): Pair<DeviceState, Long>? {
+        val pending = prediction
+        if (pending != null) {
+            if (System.currentTimeMillis() - pending.at < 6000) return pending.state to pending.at
+            prediction = null
+        }
         val reported = _controlling.value?.state ?: return null
-        val pending = optimistic
-        return if (pending != null && System.currentTimeMillis() - pending.first < 2500) pending.second else reported
+        return reported to receivedAt
     }
 
     private fun positionOf(s: DeviceState, since: Long): Long {
@@ -315,18 +372,19 @@ object Devices {
         return if (s.durationMs > 0) ms.coerceIn(0, s.durationMs) else ms.coerceAtLeast(0)
     }
 
-    private fun stub(id: String, title: String, artist: String, coverId: String?) =
-        Track(id = id, title = title.ifBlank { "Untitled" }, artist = artist, coverId = coverId)
+    private fun stub(item: DeviceQueueItem) =
+        Track(id = item.id, title = item.title.ifBlank { "Untitled" }, artist = item.artist, coverId = item.coverId)
 
     private fun publishRemote() {
         val target = _controlling.value ?: run { remoteState.value = null; return }
-        val s = currentRemote()
+        val view = shown()
+        val s = view?.first
         if (s == null || s.trackId == null) {
-            remoteState.value = Playback.UiState()
+            remoteState.value = Playback.UiState(remoteName = target.name, remoteVolume = s?.volume?.toFloat())
             return
         }
-        val since = optimistic?.takeIf { System.currentTimeMillis() - it.first < 2500 }?.first ?: receivedAt
-        val queue = s.queue.map { trackCache[it.id] ?: stub(it.id, it.title, it.artist, it.coverId) }
+        val since = view.second
+        val queue = s.queue.map { trackCache[it.id] ?: stub(it) }
         val track = trackCache[s.trackId] ?: Track(
             id = s.trackId, title = s.title.ifBlank { "Untitled" }, artist = s.artist, album = s.album,
             albumId = s.albumId ?: "", coverId = s.coverId, duration = s.durationMs / 1000.0,
@@ -335,64 +393,133 @@ object Devices {
             track = track,
             isPlaying = s.playing,
             positionMs = positionOf(s, since),
-            durationMs = s.durationMs,
+            durationMs = s.durationMs.takeIf { it > 0 } ?: ((track.duration ?: 0.0) * 1000).toLong(),
             queue = queue,
             index = s.index,
             upNext = queue.withIndex().drop(s.index + 1).map { it.index to it.value },
             shuffle = s.shuffle,
             repeat = when (s.repeat) { "all" -> Player.REPEAT_MODE_ALL; "one" -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF },
             remoteName = target.name,
+            remoteVolume = s.volume.toFloat(),
         )
     }
 
-    private fun send(command: String, args: JsonObject? = null, change: ((DeviceState) -> DeviceState)? = null) {
+    /** Sends a command, showing [predict]'s result straight away until the device confirms it. */
+    private fun send(command: String, args: JsonObject? = null, predict: ((DeviceState) -> DeviceState)? = null) {
         val target = _controlling.value ?: return
-        val now = currentRemote()
-        if (change != null && now != null) {
-            val since = optimistic?.takeIf { System.currentTimeMillis() - it.first < 2500 }?.first ?: receivedAt
-            optimistic = System.currentTimeMillis() to change(now.copy(positionMs = positionOf(now, since)))
-            publishRemote()
+        var stamp = 0L
+        if (predict != null) {
+            shown()?.let { (now, since) ->
+                stamp = System.currentTimeMillis()
+                prediction = Prediction(predict(now.copy(positionMs = positionOf(now, since))), stamp, null)
+                publishRemote()
+            }
         }
         AppScope.launch {
             runCatching { Api.sendDeviceCommand(target.id, command, args) }
-                .onFailure { _error.value = it.friendly() }
+                .onSuccess { commandId ->
+                    // Keep the prediction until this command is reported done.
+                    prediction?.let { if (it.at == stamp) prediction = it.copy(commandId = commandId) }
+                }
+                .onFailure {
+                    _error.value = it.friendly()
+                    prediction = null
+                    publishRemote()
+                }
         }
     }
 
-    private val offset get() = _controlling.value?.state?.offset ?: 0
+    private val offset get() = shown()?.first?.offset ?: 0
+
+    /** The queue entry [index] places along, as the shown state's current track. */
+    private fun moveTo(now: DeviceState, index: Int): DeviceState {
+        val item = now.queue.getOrNull(index) ?: return now
+        val track = trackCache[item.id]
+        return now.copy(
+            index = index, trackId = item.id, title = item.title, artist = item.artist,
+            album = track?.album ?: "", albumId = track?.albumId, coverId = item.coverId,
+            durationMs = ((track?.duration ?: 0.0) * 1000).toLong(), positionMs = 0, playing = true,
+        )
+    }
+
+    private fun Track.asItem() = DeviceQueueItem(id, title, artist, artId)
 
     internal fun remotePlay(tracks: List<Track>, startIndex: Int, startMs: Long = 0) {
         if (tracks.isEmpty()) return
         val from = (startIndex - 100).coerceAtMost(tracks.size - 500).coerceAtLeast(0)
         val slice = tracks.drop(from).take(500)
+        val index = (startIndex - from).coerceIn(0, slice.lastIndex)
+        val chosen = slice[index]
+        slice.forEach { trackCache[it.id] = it }
         send("playTracks", buildJsonObject {
             put("trackIds", JsonArray(slice.map { JsonPrimitive(it.id) }))
-            put("index", startIndex - from)
+            put("index", index)
             put("positionMs", startMs)
-        })
+        }) {
+            it.copy(
+                queue = slice.take(QUEUE_WINDOW).map { t -> t.asItem() }, offset = 0, index = index,
+                trackId = chosen.id, title = chosen.title, artist = chosen.artist, album = chosen.album,
+                albumId = chosen.albumId.ifBlank { null }, coverId = chosen.artId,
+                durationMs = ((chosen.duration ?: 0.0) * 1000).toLong(), positionMs = startMs, playing = true,
+            )
+        }
     }
 
     internal fun remoteToggle() = send("toggle") { it.copy(playing = !it.playing) }
-    internal fun remoteNext() = send("next")
-    internal fun remotePrevious() = send("previous")
+    internal fun remoteNext() = send("next") { if (it.index + 1 < it.queue.size) moveTo(it, it.index + 1) else it }
+    internal fun remotePrevious() = send("previous") {
+        // Like every player: back restarts the song after three seconds.
+        if (it.positionMs > 3000 || it.index <= 0) it.copy(positionMs = 0) else moveTo(it, it.index - 1)
+    }
     internal fun remoteSeek(ms: Long) = send("seek", buildJsonObject { put("positionMs", ms) }) { it.copy(positionMs = ms) }
-    internal fun remoteJump(index: Int) = send("jump", buildJsonObject { put("index", index + offset) })
-    internal fun remoteRemove(index: Int) = send("queueRemove", buildJsonObject { put("index", index + offset) })
-    internal fun remoteMove(from: Int, to: Int) = send("queueMove", buildJsonObject { put("from", from + offset); put("to", to + offset) })
+    internal fun remoteJump(index: Int) = send("jump", buildJsonObject { put("index", index + offset) }) { moveTo(it, index) }
+    internal fun remoteRemove(index: Int) = send("queueRemove", buildJsonObject { put("index", index + offset) }) {
+        it.copy(queue = it.queue.filterIndexed { i, _ -> i != index }, index = if (index < it.index) it.index - 1 else it.index)
+    }
+    internal fun remoteMove(from: Int, to: Int) = send("queueMove", buildJsonObject { put("from", from + offset); put("to", to + offset) }) {
+        val queue = it.queue.toMutableList()
+        if (from in queue.indices) { val moved = queue.removeAt(from); queue.add(to.coerceIn(0, queue.size), moved) }
+        val index = when {
+            from == it.index -> to
+            from < it.index && to >= it.index -> it.index - 1
+            from > it.index && to <= it.index -> it.index + 1
+            else -> it.index
+        }
+        it.copy(queue = queue, index = index)
+    }
     internal fun remoteShuffle() {
-        val on = !(currentRemote()?.shuffle ?: false)
+        val on = !(shown()?.first?.shuffle ?: false)
         send("shuffle", buildJsonObject { put("on", on) }) { it.copy(shuffle = on) }
     }
     internal fun remoteRepeat() {
-        val mode = when (currentRemote()?.repeat) { "off" -> "all"; "all" -> "one"; else -> "off" }
+        val mode = when (shown()?.first?.repeat) { "off" -> "all"; "all" -> "one"; else -> "off" }
         send("repeat", buildJsonObject { put("mode", mode) }) { it.copy(repeat = mode) }
     }
-    internal fun remoteAdd(tracks: List<Track>, next: Boolean) = send("queueAdd", buildJsonObject {
-        put("trackIds", JsonArray(tracks.take(500).map { JsonPrimitive(it.id) }))
-        put("next", next)
-    })
-    fun remoteVolume(value: Double) = send("volume", buildJsonObject { put("value", value) }) { it.copy(volume = value) }
-    fun remoteVolumeNow(): Double? = currentRemote()?.volume
+    internal fun remoteAdd(tracks: List<Track>, next: Boolean) {
+        val added = tracks.take(500)
+        added.forEach { trackCache[it.id] = it }
+        send("queueAdd", buildJsonObject {
+            put("trackIds", JsonArray(added.map { JsonPrimitive(it.id) }))
+            put("next", next)
+        }) {
+            val items = added.map { t -> t.asItem() }
+            it.copy(queue = if (next) it.queue.take(it.index + 1) + items + it.queue.drop(it.index + 1) else it.queue + items)
+        }
+    }
+
+    /** Sets the controlled device's volume (0–1). */
+    fun remoteVolume(value: Double) {
+        val v = value.coerceIn(0.0, 1.0)
+        send("volume", buildJsonObject { put("value", v) }) { it.copy(volume = v) }
+    }
+
+    /** Volume keys while remote-controlling: a step up or down on that device. Returns true if handled. */
+    fun remoteVolumeStep(up: Boolean): Boolean {
+        if (_controlling.value == null) return false
+        val now = shown()?.first?.volume ?: return true
+        remoteVolume(now + if (up) 0.06 else -0.06)
+        return true
+    }
 
     /** Continue another device's queue on this phone, from the same spot, and stop it there. */
     fun playHere(device: Device) {

@@ -121,6 +121,7 @@ fun DevicesSheet(onDismiss: () -> Unit) {
                     }
                 }
             }
+            if (controlling != null) RemoteVolumeRow(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             Text(
                 error ?: if (others.isEmpty()) "Open Boozie Archive on another device with this account and it shows up here."
                 else "Tap a device to control it from here, or use the arrow to move its music to this phone.",
@@ -165,5 +166,35 @@ private fun DeviceRow(
             }
             Text(subtitle, color = Zinc.c500, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/**
+ * The controlled device's volume, while this phone is a remote. The phone's
+ * own volume buttons do the same (MainActivity).
+ */
+@Composable
+fun RemoteVolumeRow(modifier: Modifier = Modifier) {
+    val s by dev.boozie.archive.playback.Playback.state.collectAsState()
+    val volume = s.remoteVolume ?: return
+    val accent = LocalAccent.current
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeDown, null, tint = Zinc.c400, modifier = Modifier.size(20.dp))
+        androidx.compose.material3.Slider(
+            value = dragging ?: volume,
+            onValueChange = { dragging = it },
+            onValueChangeFinished = {
+                dragging?.let { Devices.remoteVolume(it.toDouble()) }
+                dragging = null
+            },
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = accent.c400,
+                inactiveTrackColor = Color.White.copy(alpha = 0.15f),
+            ),
+        )
+        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.VolumeUp, "Volume on ${s.remoteName ?: "the other device"}", tint = Zinc.c400, modifier = Modifier.size(20.dp))
     }
 }

@@ -391,6 +391,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 }
             }
 
+            // While this phone is a remote: the other device's volume.
+            if (s.remoteName != null) dev.boozie.archive.ui.components.RemoteVolumeRow(Modifier.padding(bottom = 6.dp))
+
             // actions
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 10.dp),

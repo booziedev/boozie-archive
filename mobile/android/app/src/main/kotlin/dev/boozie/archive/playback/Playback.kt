@@ -73,6 +73,8 @@ object Playback {
         val local: Boolean = false,
         /** Set while this shows another device being remote-controlled ([Devices]). */
         val remoteName: String? = null,
+        /** That device's volume, 0–1 (only while remote-controlling). */
+        val remoteVolume: Float? = null,
     )
 
     private val _state = MutableStateFlow(UiState())

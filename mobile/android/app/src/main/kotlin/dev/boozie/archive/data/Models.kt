@@ -631,6 +631,8 @@ data class DeviceState(
     val queue: List<DeviceQueueItem> = emptyList(),
     val offset: Int = 0,
     val index: Int = -1,
+    /** The last command this device carried out, so a remote knows its change landed. */
+    val ack: String? = null,
     val reportedAt: String = "",
 )
 
@@ -651,7 +653,13 @@ data class DeviceCommand(val id: String = "", val command: String = "", val args
 data class DeviceReportResult(val commands: List<DeviceCommand> = emptyList(), val controlled: Boolean = false, val name: String = "")
 
 @Serializable
-data class DevicesEnvelope(val devices: List<Device> = emptyList())
+data class DevicesEnvelope(val devices: List<Device> = emptyList(), val version: Long = 0)
+
+@Serializable
+data class DeviceCommandsEnvelope(val commands: List<DeviceCommand> = emptyList())
+
+@Serializable
+data class CommandSent(val ok: Boolean = false, val id: String = "")
 
 @Serializable
 data class DeviceEnvelope(val device: Device = Device())

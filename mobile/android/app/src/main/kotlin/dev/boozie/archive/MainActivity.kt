@@ -106,6 +106,20 @@ import dev.boozie.archive.ui.theme.Zinc
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    /*
+     * While this phone remote-controls another device, its volume buttons set
+     * that device's volume instead of the phone's own.
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val up = event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
+        val down = event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN
+        if ((up || down) && dev.boozie.archive.playback.Devices.controlling.value != null) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) dev.boozie.archive.playback.Devices.remoteVolumeStep(up)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -242,9 +242,16 @@ object Api {
     // ---------------------------------------------------------------- devices (remote control)
     suspend fun reportDevice(body: String): DeviceReportResult = Core.send("PUT", "/api/devices/self", body)
     suspend fun devices(): List<Device> = Core.get<DevicesEnvelope>("/api/devices", cache = false).devices
-    suspend fun sendDeviceCommand(deviceId: String, command: String, args: kotlinx.serialization.json.JsonObject? = null) {
+    /** Long-poll: answers when the list changes after [since], or after ~20 s. */
+    suspend fun devicesWait(since: Long?): DevicesEnvelope =
+        Core.get("/api/devices${if (since != null) "?since=$since" else ""}", cache = false)
+    /** Long-poll: this phone's commands, the moment one arrives (or none after ~20 s). */
+    suspend fun waitCommands(deviceId: String): List<DeviceCommand> =
+        Core.get<DeviceCommandsEnvelope>("/api/devices/self/commands?deviceId=${Core.enc(deviceId)}", cache = false).commands
+    /** Returns the command's id, which the device reports back once it's carried out. */
+    suspend fun sendDeviceCommand(deviceId: String, command: String, args: kotlinx.serialization.json.JsonObject? = null): String {
         val body = buildJsonObject { put("command", command); if (args != null) put("args", args) }.toString()
-        Core.sendRaw("POST", "/api/devices/${Core.enc(deviceId)}/commands", body)
+        return Core.send<CommandSent>("POST", "/api/devices/${Core.enc(deviceId)}/commands", body).id
     }
     suspend fun renameDevice(deviceId: String, name: String): Device =
         Core.send<DeviceEnvelope>("PATCH", "/api/devices/${Core.enc(deviceId)}", buildJsonObject { put("name", name) }.toString()).device
