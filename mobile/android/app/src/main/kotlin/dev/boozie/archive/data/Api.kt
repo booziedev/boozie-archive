@@ -175,7 +175,9 @@ object Api {
 
     // ---------------------------------------------------------------- presence
     suspend fun heartbeat(now: NowPlayingInput?): PartyEnvelope {
-        val body = if (now == null) """{"now":null}""" else """{"now":${Core.json.encodeToString(now)}}"""
+        // The device id lets the server keep an idle device from overwriting one that's playing.
+        val device = Prefs.deviceId
+        val body = if (now == null) """{"now":null,"deviceId":"$device"}""" else """{"now":${Core.json.encodeToString(now)},"deviceId":"$device"}"""
         return Core.send("PUT", "/api/presence", body)
     }
 

@@ -108,6 +108,14 @@ object Playback {
     private var holdUntil: Instant? = null
     private var sentNullStatus = false
 
+    /*
+     * Set once this phone has actually played something since the app started.
+     * The queue restored from last time sits paused, and reporting it made an
+     * idle phone announce its last song, overwriting the device really playing.
+     */
+    @Volatile var startedThisSession = false
+        private set
+
     fun connect(context: Context) {
         if (controller != null || ::appContext.isInitialized) return
         appContext = context.applicationContext
@@ -350,6 +358,7 @@ object Playback {
             }
         }
         val current = MediaItems.trackOf(c.currentMediaItem)
+        if (c.isPlaying) startedThisSession = true
         _state.update {
             it.copy(
                 track = current,
@@ -414,7 +423,8 @@ object Playback {
                 val beatEvery = if (hosting) 5_000 else 20_000
                 if (!following && nowMs - lastBeat >= beatEvery) {
                     lastBeat = nowMs
-                    val track = MediaItems.trackOf(c.currentMediaItem)
+                    if (c.isPlaying) startedThisSession = true
+                    val track = MediaItems.trackOf(c.currentMediaItem)?.takeIf { startedThisSession }
                     val input = track?.let {
                         NowPlayingInput(
                             trackId = it.id,

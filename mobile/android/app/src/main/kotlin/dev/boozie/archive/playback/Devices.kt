@@ -150,6 +150,8 @@ object Devices {
 
     private fun buildState(): DeviceState? {
         val s = Playback.localState.value
+        // A queue restored from last time isn't playing anything until it's started here.
+        if (!Playback.startedThisSession) return null
         val track = s.track ?: return null
         val offset = (s.index - QUEUE_BEHIND).coerceAtLeast(0)
         return DeviceState(

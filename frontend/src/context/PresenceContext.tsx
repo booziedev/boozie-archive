@@ -6,6 +6,7 @@ import { apiUrl } from '../lib/config';
 import type { NowPlayingInput } from '../lib/api';
 import { useAuth } from './AuthContext';
 import { useLocalPlayer } from './PlayerContext';
+import { getDeviceId } from '../lib/deviceId';
 import type { NowPlaying, PartyState, Track } from '../lib/types';
 
 /**
@@ -143,6 +144,13 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
    * intervals every time the play position ticks would restart them several
    * times a second. They read the current state through refs instead.
    */
+  /*
+   * Set once this device has actually played something since it was opened.
+   * The queue restored from last time sits paused, and reporting that made
+   * every idle tab announce its last song, overwriting the device that was
+   * really playing.
+   */
+  const startedRef = useRef(false);
   const stateRef = useRef({ current, loadedTrackId, isPlaying, currentTime });
   stateRef.current = { current, loadedTrackId, isPlaying, currentTime };
 
@@ -169,6 +177,7 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
 
   const beat = useCallback(async () => {
     const { current: track, loadedTrackId: loaded, isPlaying: playing } = stateRef.current;
+    if (playing) startedRef.current = true;
 
     /*
      * Only report a track the element is actually pointed at, and take its
@@ -181,7 +190,7 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
      * that had just started.
      */
     const payload: NowPlayingInput | null =
-      track && loaded === track.id
+      track && loaded === track.id && startedRef.current
         ? {
             trackId: track.id,
             title: track.title,
@@ -247,7 +256,7 @@ export function PresenceProvider({ children }: { children: ReactNode }) {
             'Content-Type': 'application/json',
             'X-Requested-With': 'boozie-archive',
           },
-          body: JSON.stringify({ now: null }),
+          body: JSON.stringify({ now: null, deviceId: getDeviceId() }),
         });
       } catch {
         // Expiry covers it.

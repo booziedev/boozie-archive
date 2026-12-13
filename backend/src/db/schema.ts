@@ -885,4 +885,15 @@ export const migrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS device_commands_target ON device_commands (user_id, device_id, id);
     `,
   },
+  {
+    id: '023_status_device',
+    sql: /* sql */ `
+      /*
+       * Which of the member's devices wrote their listening status. With one
+       * row per account, an idle device's heartbeat used to overwrite the one
+       * actually playing (lib/presence.ts heartbeat).
+       */
+      ALTER TABLE listening_status ADD COLUMN IF NOT EXISTS device_id text;
+    `,
+  },
 ];

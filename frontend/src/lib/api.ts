@@ -1,4 +1,5 @@
 import { apiUrl } from './config';
+import { getDeviceId } from './deviceId';
 import type {
   AccountUser,
   AdminAccountUser,
@@ -372,6 +373,8 @@ export const presence = {
   heartbeat: (now: NowPlayingInput | null) =>
     jsonRequest<{ now: NowPlaying | null; party: PartyState | null }>('/api/presence', 'PUT', {
       now,
+      // Which of the member's devices this is, so an idle one can't overwrite a playing one.
+      deviceId: getDeviceId(),
     }),
   /**
    * Everything that changes while the app is open, in one request: every status

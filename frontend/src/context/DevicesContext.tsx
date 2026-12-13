@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { devicesApi as api } from '../lib/api';
+import { getDeviceId } from '../lib/deviceId';
 import type { Device, DeviceCommand, DeviceCommandName, DeviceKind, DeviceState, Track } from '../lib/types';
 import { useAuth } from './AuthContext';
 import { PlayerOverrideProvider, useLocalPlayer } from './PlayerContext';
@@ -23,7 +24,6 @@ import type { PlayerContextValue } from './PlayerContext';
  *     audio is paused and left alone meanwhile.
  */
 
-const ID_KEY = 'boozie.device.id';
 const CONTROLLABLE_KEY = 'boozie.device.controllable';
 const QUEUE_WINDOW = 300;
 const QUEUE_BEHIND = 50;
@@ -42,20 +42,6 @@ function writeStorage(key: string, value: string) {
   } catch {
     // Not remembered; works for this visit.
   }
-}
-
-function makeId(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function deviceId(): string {
-  const saved = readStorage(ID_KEY);
-  if (saved && /^[A-Za-z0-9_-]{12,64}$/.test(saved)) return saved;
-  const fresh = makeId();
-  writeStorage(ID_KEY, fresh);
-  return fresh;
 }
 
 /** The Windows app marks its pages (desktop/src-tauri); anything else is a browser. */
@@ -171,7 +157,7 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
   const localRef = useRef(local);
   localRef.current = local;
 
-  const id = useMemo(deviceId, []);
+  const id = useMemo(getDeviceId, []);
   const kind = useMemo(deviceKind, []);
   const [deviceName, setDeviceName] = useState(() => defaultName(kind));
   const [controllable, setControllableState] = useState(() => readStorage(CONTROLLABLE_KEY) !== 'false');
@@ -186,9 +172,16 @@ export function DevicesProvider({ children }: { children: ReactNode }) {
 
   // ------------------------------------------------------------ 1. being a device
 
+  /*
+   * A queue restored from last time isn't "playing" anything until it's
+   * started here: reporting it made every idle device show its last song.
+   */
+  const startedRef = useRef(false);
+  if (local.isPlaying) startedRef.current = true;
+
   const buildState = useCallback((): Omit<DeviceState, 'reportedAt'> | null => {
     const p = localRef.current;
-    if (!p.current) return null;
+    if (!p.current || !startedRef.current) return null;
     const ordered = p.order.map((index) => p.queue[index]).filter((t): t is Track => !!t);
     const offset = Math.max(0, p.position - QUEUE_BEHIND);
     return {
