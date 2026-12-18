@@ -154,6 +154,14 @@ export async function walkLibrary(
       }
 
       if (!isFile) continue;
+      /*
+       * Hidden files are never part of the library: tag editors save through a
+       * hidden temporary copy (".Song.metatag-1a2b3c.flac") before swapping it
+       * in, macOS leaves "._Song.flac" shadows on shared drives, and rsync
+       * copies into ".Song.flac.XXXXXX". The folder watcher can catch any of
+       * them mid-write, and they'd show up as an extra, unplayable song.
+       */
+      if (name.startsWith('.')) continue;
       const ext = extensionOf(name);
 
       if (COVER_EXTENSIONS.includes(ext)) {
