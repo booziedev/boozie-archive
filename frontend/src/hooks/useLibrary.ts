@@ -92,3 +92,21 @@ export function useRecentAlbums(limit = 18) {
     staleTime: FIVE_MINUTES,
   });
 }
+
+/**
+ * A track's lyrics. The lyrics screen, its book button and the track details
+ * all read this one query, so between them they cost a single request.
+ *
+ * A 404 is the server saying this track has no words anywhere, which is an
+ * answer rather than an error — hence no retries.
+ */
+export function useLyrics(trackId: string, enabled = true, refetchInterval: number | false = false) {
+  return useQuery({
+    queryKey: ['lyrics', trackId],
+    queryFn: () => api.lyrics(trackId),
+    retry: false,
+    staleTime: FIVE_MINUTES,
+    enabled,
+    refetchInterval,
+  });
+}
