@@ -896,4 +896,24 @@ export const migrations: Migration[] = [
       ALTER TABLE listening_status ADD COLUMN IF NOT EXISTS device_id text;
     `,
   },
+  {
+    id: '024_liner_notes',
+    sql: /* sql */ `
+      /*
+       * What Genius and MusicBrainz said about a track (lib/linerNotes.ts), so
+       * a song is looked up once a month rather than every time it's opened.
+       * About songs, never about people. Track ids aren't rows anywhere, so
+       * the title and artist asked about sit beside the id: a retagged file is
+       * then noticed and asked about again.
+       */
+      CREATE TABLE IF NOT EXISTS liner_notes (
+        track_id   text PRIMARY KEY,
+        title      text NOT NULL,
+        artist     text NOT NULL,
+        payload    jsonb NOT NULL,
+        status     text NOT NULL CHECK (status IN ('ok', 'none')),
+        fetched_at timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];

@@ -24,6 +24,7 @@ import { playlistRoutes } from './routes/playlists.js';
 import { navidromeRoutes } from './routes/navidrome.js';
 import { homeRoutes } from './routes/home.js';
 import { deviceRoutes } from './routes/devices.js';
+import { linerNoteRoutes } from './routes/linerNotes.js';
 import { pruneDevices } from './lib/devices.js';
 import { presenceRoutes } from './routes/presence.js';
 import { radioRoutes } from './routes/radio.js';
@@ -202,6 +203,8 @@ async function main() {
     '/api/navidrome',
     '/api/home',
     '/api/devices',
+    // Costs calls to other people's servers, so it is for members only.
+    '/api/liner-notes',
     '/api/playlist-cover/',
     '/api/station-cover/',
     // Album downloads follow the library's rules; a playlist download follows
@@ -342,6 +345,7 @@ async function main() {
     await app.register(navidromeRoutes, { prefix: '/api' });
     await app.register(homeRoutes, { prefix: '/api' });
     await app.register(deviceRoutes, { prefix: '/api' });
+    await app.register(linerNoteRoutes, { prefix: '/api' });
     await app.register(radioRoutes, { prefix: '/api' });
     await app.register(scrobbleRoutes, { prefix: '/api' });
     await app.register(showcaseRoutes, { prefix: '/api' });

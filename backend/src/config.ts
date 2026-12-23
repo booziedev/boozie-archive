@@ -316,6 +316,31 @@ export const config = {
    * the words survive a reinstall because they live with the music.
    */
   lyricsSaveSidecar: bool('LYRICS_SAVE_SIDECAR', true),
+
+  // --- liner notes ---------------------------------------------------------
+
+  /**
+   * Genius client access token, for notes about the lyrics, samples and covers
+   * (lib/genius.ts). Create an API client at genius.com/api-clients. Empty =
+   * nothing is ever asked of Genius, and the book button never appears.
+   */
+  geniusAccessToken: str('GENIUS_ACCESS_TOKEN', '').trim(),
+  /** Overridable so the lookup can be pointed at a stub in testing. */
+  geniusApiBase: str('GENIUS_API_BASE', 'https://api.genius.com'),
+  /** Fill credits the file's tags leave empty from MusicBrainz, which is keyless. */
+  musicbrainzEnabled: bool('MUSICBRAINZ_ENABLED', true),
+  musicbrainzApiBase: str('MUSICBRAINZ_API_BASE', 'https://musicbrainz.org'),
+  /**
+   * How MusicBrainz can reach whoever runs this server: they ask every client
+   * for an address and block the ones without. A project page is enough.
+   */
+  musicbrainzContact: str('MUSICBRAINZ_CONTACT', 'https://github.com/booziedev/boozie-archive'),
+  /**
+   * How long a lookup is kept in the database, in days. 0 keeps nothing there:
+   * results then live in memory for an hour, for anyone whose reading of the
+   * Genius terms is that they shouldn't be stored.
+   */
+  linerNotesTtlDays: Math.max(0, int('LINER_NOTES_TTL_DAYS', 30)),
 } as const;
 
 /**
