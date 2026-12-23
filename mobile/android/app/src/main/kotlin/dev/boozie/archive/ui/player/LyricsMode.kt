@@ -15,6 +15,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
@@ -65,6 +67,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -81,6 +84,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -118,6 +122,17 @@ import kotlin.math.abs
 private const val CONTROLS_HIDE_MS = 4_000L
 /** After the member scrolls the lyrics, following the song waits this long. */
 private const val MANUAL_SCROLL_HOLD_MS = 3_000L
+/** A finger down this long is reading a note, not tapping a line to jump there. */
+private const val READING_HOLD_MS = 400L
+
+/**
+ * The words kept still for somebody reading a note.
+ *
+ * [kept] is false while a finger is merely down: that already holds everything,
+ * or the note could close in the moment before a touch turns out to be a hold.
+ * It ends with the touch. True once held or scrolled, which only "Back to song" ends.
+ */
+private data class Held(val note: LyricNote?, val kept: Boolean)
 
 private val LineStyle = TextStyle(fontSize = 31.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.3).sp)
 
@@ -134,7 +149,8 @@ private val LineStyle = TextStyle(fontSize = 31.sp, lineHeight = 38.sp, fontWeig
  * timestamp to the next one's, capped so a long gap doesn't make it crawl.
  *
  * The book button opens notes from Genius under the lines they are about. It
- * is only there when the song has any.
+ * is only there when the song has any. Holding or scrolling the words then
+ * keeps them, and the open note, where they are until "Back to song" is tapped.
  */
 @Composable
 fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModifier: Modifier = Modifier) {
@@ -225,7 +241,7 @@ fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModi
                     modifier = Modifier.size(28.dp).align(Alignment.Center),
                 )
                 l.instrumental -> CenterNote("Instrumental")
-                l.synced.isNotEmpty() -> SyncedLyrics(l.synced, if (notesOn) notes else emptyList(), s.positionMs, s.isPlaying)
+                l.synced.isNotEmpty() -> SyncedLyrics(track.id, l.synced, if (notesOn) notes else emptyList(), s.positionMs, s.isPlaying)
                 l.text.isNotBlank() -> PlainLyrics(l.text)
                 else -> CenterNote("No lyrics for this one.")
             }
@@ -363,14 +379,18 @@ private fun rememberSmoothPositionMs(positionMs: Long, playing: Boolean): Long {
 }
 
 @Composable
-private fun SyncedLyrics(lines: List<LyricLine>, notes: List<LyricNote>, positionMs: Long, playing: Boolean) {
+private fun SyncedLyrics(trackId: String, lines: List<LyricLine>, notes: List<LyricNote>, positionMs: Long, playing: Boolean) {
     val listState = rememberLazyListState()
     val smoothMs = rememberSmoothPositionMs(positionMs, playing)
     val seconds = smoothMs / 1000.0
     val active = lines.indexOfLast { it.at <= seconds + 0.15 }
     // A passage's note is up from its first line until the line after its last.
     val now = lines.getOrNull(active)?.at
-    val open = if (now == null) null else notes.firstOrNull { now >= it.startAt && (it.endAt == null || now < it.endAt) }
+    val current = if (now == null) null else notes.firstOrNull { now >= it.startAt && (it.endAt == null || now < it.endAt) }
+    // Only with notes on screen, and let go when they are switched off or the song changes.
+    var held by remember(trackId, notes.isEmpty()) { mutableStateOf<Held?>(null) }
+    val open = held.let { if (it != null) it.note else current }
+    val currentNote by rememberUpdatedState(current)
     // Two voices can share a timestamp; a note belongs under the last of them.
     val noteAt = remember(lines, notes) { notes.associateBy { n -> lines.indexOfLast { it.at == n.anchorAt } } }
     val openIndex = if (open == null) -1 else lines.indexOfLast { it.at == open.anchorAt }
@@ -386,7 +406,7 @@ private fun SyncedLyrics(lines: List<LyricLine>, notes: List<LyricNote>, positio
             }
         }
     }
-    val following = System.currentTimeMillis() >= holdUntil
+    val following = if (notes.isNotEmpty()) held == null else System.currentTimeMillis() >= holdUntil
 
     /*
      * When a note above the current line closes, everything under it would
@@ -411,16 +431,57 @@ private fun SyncedLyrics(lines: List<LyricLine>, notes: List<LyricNote>, positio
             if (following && active >= 0) listState.animateScrollToItem(active, -anchorPx)
             else if (following && active < 0) listState.animateScrollToItem(0)
         }
+        // While "Back to song" is up the words fade out just above it, so it never sits on them.
+        val clear by animateDpAsState(if (held?.kept == true) 36.dp else 0.dp, tween(200), label = "clear")
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .pointerInput(trackId, notes.isEmpty()) {
+                    if (notes.isEmpty()) return@pointerInput
+                    // Seen before the list and the lines see it, and only taken from
+                    // them when a long press ends, which must not also jump the song.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (held == null) held = Held(currentNote, kept = false)
+                        var scrolled = false
+                        try {
+                            // Null when the time ran out with the finger still down and still.
+                            val ended = withTimeoutOrNull(READING_HOLD_MS) {
+                                while (true) {
+                                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                                    if (change == null || change.changedToUpIgnoreConsumed()) break
+                                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                        scrolled = true
+                                        break
+                                    }
+                                }
+                                true
+                            }
+                            if (ended == null || scrolled) held = held?.copy(kept = true)
+                            if (ended == null) {
+                                while (true) {
+                                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) scrolled = true
+                                    if (change.changedToUpIgnoreConsumed()) {
+                                        // A scroll's last event is left alone, or it couldn't glide on.
+                                        if (!scrolled) change.consume()
+                                        break
+                                    }
+                                }
+                            }
+                        } finally {
+                            if (held?.kept == false) held = null
+                        }
+                    }
+                }
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
                     drawContent()
                     // Lines fade out at both edges instead of being cut off.
+                    val end = 1f - (clear.toPx() / size.height).coerceIn(0f, 0.5f)
                     drawRect(
-                        Brush.verticalGradient(0f to Color.Transparent, 0.07f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent),
+                        Brush.verticalGradient(0f to Color.Transparent, 0.07f to Color.Black, minOf(0.86f, end - 0.08f) to Color.Black, end to Color.Transparent),
                         blendMode = BlendMode.DstIn,
                     )
                 },
@@ -446,13 +507,43 @@ private fun SyncedLyrics(lines: List<LyricLine>, notes: List<LyricNote>, positio
                         isActive = i == active,
                         distance = if (active < 0) i + 1 else abs(i - active),
                         fill = fill,
-                        blurred = following,
-                        onClick = { Playback.seekTo((line.at * 1000).toLong()) },
+                        // Not on every tap, only once the words really are held.
+                        blurred = if (notes.isNotEmpty()) held?.kept != true else following,
+                        onClick = {
+                            held = null
+                            Playback.seekTo((line.at * 1000).toLong())
+                        },
                     )
-                    if (open != null && i == openIndex) NoteBox(open)
+                    // Unfolding a note is reading it, so it shouldn't close halfway through.
+                    if (open != null && i == openIndex) NoteBox(open, onExpand = { held = Held(open, kept = true) })
                 }
             }
         }
+        AnimatedVisibility(
+            visible = held?.kept == true,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) { BackToSong { held = null } }
+    }
+}
+
+/** Small to look at, but the clear space around the pill can be tapped too. */
+@Composable
+private fun BackToSong(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            "Back to song",
+            color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.1f))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+        )
     }
 }
 
@@ -502,7 +593,7 @@ private fun numbered(text: String, number: Int?, alpha: Float): AnnotatedString 
 
 /** A note from Genius, open under the lyric it explains. Folded after three lines. */
 @Composable
-private fun NoteBox(note: LyricNote) {
+private fun NoteBox(note: LyricNote, onExpand: () -> Unit) {
     val uri = LocalUriHandler.current
     var expanded by remember(note) { mutableStateOf(false) }
     var long by remember(note) { mutableStateOf(false) }
@@ -523,7 +614,7 @@ private fun NoteBox(note: LyricNote) {
             onTextLayout = { if (!expanded) long = it.hasVisualOverflow },
         )
         if (long) {
-            Box(Modifier.height(44.dp).clickable(role = Role.Button) { expanded = !expanded }, contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.height(44.dp).clickable(role = Role.Button) { if (!expanded) onExpand(); expanded = !expanded }, contentAlignment = Alignment.CenterStart) {
                 Text(if (expanded) "Show less" else "Show more", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
