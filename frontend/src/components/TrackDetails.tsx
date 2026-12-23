@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 
-import { api } from '../lib/api';
+import { useLinerNotes } from '../hooks/useLinerNotes';
+import { useLyrics } from '../hooks/useLibrary';
 import { formatBytes, formatDuration, qualityLabel } from '../lib/format';
 import { Portal } from './Portal';
-import type { Credits, Track } from '../lib/types';
+import type { Credits, LinerNotesSource, RelationKind, SongRelation, Track } from '../lib/types';
 
 /** Credit fields in the order a sleeve would print them. */
 const CREDIT_ORDER: { key: keyof Credits; label: string }[] = [
@@ -20,6 +20,36 @@ const CREDIT_ORDER: { key: keyof Credits; label: string }[] = [
   { key: 'catalogNumber', label: 'Catalogue' },
 ];
 
+/** Songs this one is tied to, in the order a sleeve would print them. */
+const RELATION_ORDER: { kind: RelationKind; label: string }[] = [
+  { kind: 'samples', label: 'Samples' },
+  { kind: 'interpolates', label: 'Interpolates' },
+  { kind: 'sampledIn', label: 'Sampled in' },
+  { kind: 'coverOf', label: 'Cover of' },
+  { kind: 'coveredBy', label: 'Covered by' },
+  { kind: 'remixOf', label: 'Remix of' },
+  { kind: 'remixedBy', label: 'Remixed by' },
+];
+
+const SOURCE_NAMES: Record<LinerNotesSource, string> = {
+  tags: 'file tags',
+  musicbrainz: 'MusicBrainz',
+  genius: 'Genius',
+};
+
+/** "file tags, MusicBrainz and Genius" */
+function sourceLine(sources: LinerNotesSource[]): string {
+  const names = sources.map((source) => SOURCE_NAMES[source]);
+  const last = names.pop() ?? '';
+  return names.length > 0 ? `${names.join(', ')} and ${last}` : last;
+}
+
+/** A cover nearly always shares the song's title, so only the artist is worth saying. */
+function relationText({ kind, title, artist }: SongRelation): string {
+  if (kind === 'coveredBy' && artist) return artist;
+  return artist ? `${title}, ${artist}` : title;
+}
+
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[6.5rem_1fr] gap-3 py-1.5">
@@ -31,22 +61,19 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 
 /**
  * Everything the file says about a track — *Tidal credits*, plus lyrics and
- * the technical detail that was previously buried in a tooltip.
+ * the technical detail that was previously buried in a tooltip. Credits the
+ * tags leave empty, and songs this one samples or covers, come from the
+ * server's liner notes.
  *
- * Only sections the file actually carries are drawn: a track with no credits
+ * Only sections with something in them are drawn: a track with no credits
  * shows no empty "Credits" heading, because a blank field reads as missing
  * data rather than as an untagged file.
  */
 export function TrackDetails({ track, onClose }: { track: Track; onClose: () => void }) {
   // Lyrics are a separate request: they can be long, and most tracks have none.
-  const lyricsQuery = useQuery({
-    queryKey: ['lyrics', track.id],
-    queryFn: () => api.lyrics(track.id),
-    // A 404 here means "this track has no lyrics", which is an answer, not a
-    // failure — there is nothing to gain by asking again.
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  });
+  const lyricsQuery = useLyrics(track.id);
+  // So are the online credits. The tags are drawn at once; these follow.
+  const online = useLinerNotes(track, true).data;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -56,8 +83,14 @@ export function TrackDetails({ track, onClose }: { track: Track; onClose: () => 
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const credits = track.credits ?? {};
+  // The server only sends fields the tags leave empty, but the file still has
+  // the last word if the two ever disagree.
+  const credits = { ...online?.credits, ...track.credits };
   const creditRows = CREDIT_ORDER.filter(({ key }) => (credits[key]?.length ?? 0) > 0);
+  const relationRows = RELATION_ORDER.map(({ kind, label }) => ({
+    label,
+    songs: (online?.relations ?? []).filter((relation) => relation.kind === kind),
+  })).filter(({ songs }) => songs.length > 0);
   const lyrics = lyricsQuery.data;
 
   return (
@@ -84,7 +117,7 @@ export function TrackDetails({ track, onClose }: { track: Track; onClose: () => 
           </header>
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
-            {creditRows.length > 0 && (
+            {(creditRows.length > 0 || relationRows.length > 0) && (
               <section className="pb-2">
                 <h3 className="pb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-accent-300">
                   Credits
@@ -93,7 +126,21 @@ export function TrackDetails({ track, onClose }: { track: Track; onClose: () => 
                   {creditRows.map(({ key, label }) => (
                     <Row key={key} label={label} value={credits[key]!.join(', ')} />
                   ))}
+                  {relationRows.map(({ label, songs }) => (
+                    <Row
+                      key={label}
+                      label={label}
+                      value={songs.map((song, i) => (
+                        <span key={i} className="block">
+                          {relationText(song)}
+                        </span>
+                      ))}
+                    />
+                  ))}
                 </dl>
+                {online && online.sources.length > 0 && (
+                  <p className="pb-1 pt-2 text-xs text-zinc-500">From {sourceLine(online.sources)}</p>
+                )}
               </section>
             )}
 

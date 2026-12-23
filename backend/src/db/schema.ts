@@ -823,4 +823,97 @@ export const migrations: Migration[] = [
        */
     `,
   },
+  {
+    id: '020_playlist_imports',
+    sql: /* sql */ `
+      /*
+       * Where an imported playlist came from, so importing it again updates
+       * the same playlist instead of making a second copy. Both null for
+       * every playlist made here. Nothing is dropped or rewritten.
+       */
+      ALTER TABLE playlists ADD COLUMN IF NOT EXISTS import_source text;
+      ALTER TABLE playlists ADD COLUMN IF NOT EXISTS import_key    text;
+      CREATE UNIQUE INDEX IF NOT EXISTS playlists_import_key_idx
+        ON playlists (owner_id, import_source, import_key)
+        WHERE import_key IS NOT NULL;
+    `,
+  },
+  {
+    id: '021_user_layouts',
+    sql: /* sql */ `
+      /*
+       * Each member's own arrangement of Home and Library (lib/home.ts): one
+       * small JSON document, kept on the account so the site and the app show
+       * the same layout. Its own table rather than a column on users, because
+       * the session lookup reads the whole users row on every request.
+       */
+      CREATE TABLE IF NOT EXISTS user_layouts (
+        user_id    uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        layout     jsonb NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
+  {
+    id: '022_user_devices',
+    sql: /* sql */ `
+      /*
+       * Remote control between a member's own devices (lib/devices.ts). Each
+       * signed-in app or browser reports itself and what it's playing; another
+       * device of the same account can then send it commands. Polling only, like
+       * presence: no sockets.
+       */
+      CREATE TABLE IF NOT EXISTS user_devices (
+        user_id          uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        device_id        text NOT NULL,
+        name             text NOT NULL,
+        kind             text NOT NULL CHECK (kind IN ('android', 'windows', 'web')),
+        controllable     boolean NOT NULL DEFAULT true,
+        state            jsonb,
+        seen_at          timestamptz NOT NULL DEFAULT now(),
+        controlled_until timestamptz,
+        PRIMARY KEY (user_id, device_id)
+      );
+      CREATE TABLE IF NOT EXISTS device_commands (
+        id          bigserial PRIMARY KEY,
+        user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        device_id   text NOT NULL,
+        command     text NOT NULL,
+        args        jsonb,
+        created_at  timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS device_commands_target ON device_commands (user_id, device_id, id);
+    `,
+  },
+  {
+    id: '023_status_device',
+    sql: /* sql */ `
+      /*
+       * Which of the member's devices wrote their listening status. With one
+       * row per account, an idle device's heartbeat used to overwrite the one
+       * actually playing (lib/presence.ts heartbeat).
+       */
+      ALTER TABLE listening_status ADD COLUMN IF NOT EXISTS device_id text;
+    `,
+  },
+  {
+    id: '024_liner_notes',
+    sql: /* sql */ `
+      /*
+       * What Genius and MusicBrainz said about a track (lib/linerNotes.ts), so
+       * a song is looked up once a month rather than every time it's opened.
+       * About songs, never about people. Track ids aren't rows anywhere, so
+       * the title and artist asked about sit beside the id: a retagged file is
+       * then noticed and asked about again.
+       */
+      CREATE TABLE IF NOT EXISTS liner_notes (
+        track_id   text PRIMARY KEY,
+        title      text NOT NULL,
+        artist     text NOT NULL,
+        payload    jsonb NOT NULL,
+        status     text NOT NULL CHECK (status IN ('ok', 'none')),
+        fetched_at timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];

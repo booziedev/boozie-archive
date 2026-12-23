@@ -1,10 +1,16 @@
 import { apiUrl } from './config';
+import { getDeviceId } from './deviceId';
 import type {
   AccountUser,
   AdminAccountUser,
   Album,
   Attachment,
   AlbumDetail,
+  Device,
+  DeviceCommand,
+  DeviceCommandName,
+  DeviceKind,
+  DeviceState,
   Artist,
   ArtistDetail,
   AuthContextInfo,
@@ -17,6 +23,7 @@ import type {
   LiveListener,
   TimedOutUser,
   HistoryRange,
+  LinerNotes,
   Lyrics,
   Message,
   NowPlaying,
@@ -25,6 +32,10 @@ import type {
   PlaybackHold,
   PendingProfile,
   PlayRecord,
+  Layout,
+  NavidromeImportResult,
+  QualityOption,
+  NavidromePlaylist,
   Playlist,
   PlaylistEntry,
   PlaylistMember,
@@ -113,6 +124,8 @@ export interface ListParams {
   bpmMin?: number;
   bpmMax?: number;
   key?: string;
+  /** Albums only: lossless | hires | cd | lossy | "<bits>-<hz>". */
+  quality?: string;
   sort?: SortKey;
   limit?: number;
   offset?: number;
@@ -361,6 +374,8 @@ export const presence = {
   heartbeat: (now: NowPlayingInput | null) =>
     jsonRequest<{ now: NowPlaying | null; party: PartyState | null }>('/api/presence', 'PUT', {
       now,
+      // Which of the member's devices this is, so an idle one can't overwrite a playing one.
+      deviceId: getDeviceId(),
     }),
   /**
    * Everything that changes while the app is open, in one request: every status
@@ -604,6 +619,31 @@ export const playlists = {
  * Listing and playing are open to any account; everything that changes the
  * list is refused for anyone but an admin, server-side.
  */
+/**
+ * Importing playlists from Navidrome. The Navidrome password is sent with each
+ * call (in the body, never the URL) and the server doesn't keep it.
+ */
+export const navidrome = {
+  status: () => request<{ enabled: boolean }>('/api/navidrome'),
+  list: (credentials: { username: string; password: string }) =>
+    jsonRequest<{ playlists: NavidromePlaylist[] }>('/api/navidrome/playlists', 'POST', credentials),
+  import: (credentials: { username: string; password: string }, playlistIds: string[]) =>
+    jsonRequest<{ results: NavidromeImportResult[]; playlists: Playlist[] }>('/api/navidrome/import', 'POST', {
+      ...credentials,
+      playlistIds,
+    }),
+};
+
+/** The member's own Home/Library layout, plus the Home sections the server works out. */
+export const home = {
+  layout: () => request<{ layout: Layout }>('/api/home/layout'),
+  saveLayout: (layout: Layout) => jsonRequest<{ layout: Layout }>('/api/home/layout', 'PUT', { layout }),
+  resetLayout: () => jsonRequest<{ layout: Layout }>('/api/home/layout', 'DELETE'),
+
+  rediscover: (limit = 12) => request<{ albums: Album[] }>(`/api/home/rediscover?limit=${limit}`),
+  onThisDay: (limit = 8) => request<{ plays: { track: Track; playedAt: string }[] }>(`/api/home/on-this-day?limit=${limit}`),
+};
+
 export const radio = {
   list: () => request<{ stations: Station[] }>('/api/radio'),
   create: (input: {
@@ -668,6 +708,7 @@ export const api = {
     request<Page<Track>>(`/api/artists/${encodeURIComponent(id)}/tracks${qs(params)}`),
 
   albums: (params?: ListParams) => request<Page<Album>>(`/api/albums${qs(params)}`),
+  albumQualities: () => request<QualityOption[]>('/api/albums/qualities'),
   album: (id: string) => request<AlbumDetail>(`/api/albums/${encodeURIComponent(id)}`),
 
   tracks: (params?: ListParams) => request<Page<Track>>(`/api/tracks${qs(params)}`),
@@ -681,6 +722,7 @@ export const api = {
   keys: () => request<{ key: string; count: number }[]>('/api/keys'),
   bpmRange: () => request<{ min: number; max: number } | null>('/api/bpm-range'),
   lyrics: (trackId: string) => request<Lyrics>(`/api/lyrics/${encodeURIComponent(trackId)}`),
+  linerNotes: (trackId: string) => request<LinerNotes>(`/api/liner-notes/${encodeURIComponent(trackId)}`),
   years: () => request<{ year: number; count: number }[]>('/api/years'),
   recent: (limit = 18) => request<Album[]>(`/api/recent${qs({ limit })}`),
 };
@@ -708,4 +750,26 @@ export const mediaUrl = {
   /** A digital booklet, addressed by its position in the album's list. */
   booklet: (albumId: string, index: number) =>
     apiUrl(`/api/booklet/${encodeURIComponent(albumId)}/${index}`),
+};
+
+/** Remote control between your own devices (backend lib/devices.ts). */
+export const devicesApi = {
+  reportDevice: (body: { deviceId: string; name: string; kind: DeviceKind; controllable: boolean; state: Omit<DeviceState, 'reportedAt'> | null }) =>
+    jsonRequest<{ commands: DeviceCommand[]; controlled: boolean; name: string }>('/api/devices/self', 'PUT', body),
+  devices: () => request<{ devices: Device[]; version: number }>('/api/devices'),
+  /** Long-poll: answers when the list changes after `since`, or after ~20 s. */
+  devicesWait: (since: number | undefined, signal: AbortSignal) =>
+    request<{ devices: Device[]; version: number }>(
+      since === undefined ? '/api/devices' : `/api/devices?since=${since}`,
+      { signal },
+    ),
+  /** Long-poll: this device's commands, the moment one arrives (or empty after ~20 s). */
+  waitCommands: (deviceId: string, signal: AbortSignal) =>
+    request<{ commands: DeviceCommand[] }>(`/api/devices/self/commands?deviceId=${encodeURIComponent(deviceId)}`, { signal }),
+  sendDeviceCommand: (deviceId: string, command: DeviceCommandName, args?: Record<string, unknown>) =>
+    jsonRequest<{ ok: true; id: string }>(`/api/devices/${encodeURIComponent(deviceId)}/commands`, 'POST', { command, args }),
+  renameDevice: (deviceId: string, name: string) =>
+    jsonRequest<{ device: Device }>(`/api/devices/${encodeURIComponent(deviceId)}`, 'PATCH', { name }),
+  forgetDevice: (deviceId: string) => jsonRequest<{ ok: true }>(`/api/devices/${encodeURIComponent(deviceId)}`, 'DELETE'),
+  lookupTracks: (ids: string[]) => jsonRequest<{ tracks: Track[] }>('/api/devices/tracks', 'POST', { ids }),
 };

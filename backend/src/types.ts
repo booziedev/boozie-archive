@@ -115,6 +115,13 @@ export interface Album {
   formats: string[];
   /** True when every track in the album is a lossless format. */
   lossless: boolean;
+  /**
+   * The album's best bit depth and sample rate (Hz) among its lossless
+   * tracks, worked out when the library loads (never stored). Null for a
+   * lossy album or one whose files don't say.
+   */
+  bitDepth?: number | null;
+  sampleRate?: number | null;
   /** Newest track mtime — powers the "recently added" rail. */
   addedAt: number;
   /** Album folder relative to MUSIC_ROOT (best-effort, for display/debug). */
@@ -164,4 +171,50 @@ export interface LibraryStats {
   genres: number;
   scannedAt: string | null;
   scanning: boolean;
+}
+
+/** A note from Genius, pinned to the timed lyrics it explains. */
+export interface LyricNote {
+  /** The small number shown beside the lyric. A repeated passage repeats it. */
+  n: number;
+  /** `at` of the first lyric line it covers. */
+  startAt: number;
+  /** `at` of the line the note opens under. */
+  anchorAt: number;
+  /** `at` of the first line after it; null at the end of the song. */
+  endAt: number | null;
+  /** Plain text. Never render it as HTML. */
+  text: string;
+  /** The note on genius.com. */
+  url: string;
+}
+
+export type RelationKind =
+  | 'samples'
+  | 'interpolates'
+  | 'sampledIn'
+  | 'coverOf'
+  | 'coveredBy'
+  | 'remixOf'
+  | 'remixedBy';
+
+/** Another song this one is tied to. */
+export interface SongRelation {
+  kind: RelationKind;
+  title: string;
+  /** Empty when the source doesn't say. */
+  artist: string;
+}
+
+export type LinerNotesSource = 'tags' | 'musicbrainz' | 'genius';
+
+export interface LinerNotes {
+  notes: LyricNote[];
+  /** Only the fields the file's own tags leave empty. */
+  credits: Credits;
+  relations: SongRelation[];
+  /** Where the credits and relations came from, only those actually used. */
+  sources: LinerNotesSource[];
+  /** A slow source is still being asked; asking again in a few seconds gets the rest. */
+  pending: boolean;
 }

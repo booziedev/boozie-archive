@@ -33,6 +33,10 @@ export function useArtist(id: string | undefined) {
   });
 }
 
+export function useAlbumQualities() {
+  return useQuery({ queryKey: ['album-qualities'], queryFn: api.albumQualities, staleTime: FIVE_MINUTES });
+}
+
 export function useAlbums(params: ListParams) {
   return useQuery({
     queryKey: ['albums', params],
@@ -76,9 +80,6 @@ export function useGenres() {
 }
 
 /** Musical keys present in the library. Empty when nothing is tagged with one. */
-export function useKeys() {
-  return useQuery({ queryKey: ['keys'], queryFn: api.keys, staleTime: FIVE_MINUTES });
-}
 
 export function useYears() {
   return useQuery({ queryKey: ['years'], queryFn: api.years, staleTime: FIVE_MINUTES });
@@ -89,5 +90,23 @@ export function useRecentAlbums(limit = 18) {
     queryKey: ['recent', limit],
     queryFn: () => api.recent(limit),
     staleTime: FIVE_MINUTES,
+  });
+}
+
+/**
+ * A track's lyrics. The lyrics screen, its book button and the track details
+ * all read this one query, so between them they cost a single request.
+ *
+ * A 404 is the server saying this track has no words anywhere, which is an
+ * answer rather than an error — hence no retries.
+ */
+export function useLyrics(trackId: string, enabled = true, refetchInterval: number | false = false) {
+  return useQuery({
+    queryKey: ['lyrics', trackId],
+    queryFn: () => api.lyrics(trackId),
+    retry: false,
+    staleTime: FIVE_MINUTES,
+    enabled,
+    refetchInterval,
   });
 }

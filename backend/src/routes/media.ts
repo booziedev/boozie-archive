@@ -15,7 +15,7 @@ import {
 } from '../lib/archive.js';
 import { library } from '../lib/library.js';
 import { holdFor } from '../lib/moderation.js';
-import { fetchOnline, isLocalTrack, saveSidecar } from '../lib/lyrics.js';
+import { resolveLyrics } from '../lib/lyrics.js';
 import { listEntries, getPlaylist } from '../lib/playlists.js';
 import { normalizeSize, resolveCover } from '../lib/covers.js';
 import { contentDisposition, safeJoin } from '../lib/paths.js';
@@ -167,38 +167,6 @@ async function sendArchive(
     .send(stream);
 }
 
-/** Audio streaming, downloads and cover art. */
-
-/**
- * Parses an .lrc file into timed lines.
- *
- * The format puts one or more `[mm:ss.xx]` stamps in front of each line, and
- * a header block of `[ti:]`/`[ar:]` tags that carry no timing. Anything that
- * doesn't parse is still returned as plain text, so a malformed file degrades
- * to readable lyrics rather than to nothing.
- */
-export function parseLrc(text: string): { lines: { at: number; text: string }[]; plain: string } {
-  const lines: { at: number; text: string }[] = [];
-  const plain: string[] = [];
-
-  for (const raw of text.split(/\r?\n/)) {
-    const stamps = [...raw.matchAll(/\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
-    const body = raw.replace(/\[[^\]]*\]/g, '').trim();
-    if (!body) continue;
-    plain.push(body);
-    for (const stamp of stamps) {
-      const minutes = Number.parseInt(stamp[1]!, 10);
-      const seconds = Number.parseInt(stamp[2]!, 10);
-      // A two-digit fraction is centiseconds, three is milliseconds.
-      const fraction = stamp[3] ? Number.parseInt(stamp[3].padEnd(3, '0'), 10) / 1000 : 0;
-      lines.push({ at: minutes * 60 + seconds + fraction, text: body });
-    }
-  }
-
-  lines.sort((a, b) => a.at - b.at);
-  return { lines, plain: plain.join('\n') };
-}
-
 /**
  * Refuses audio while an admin is holding this account, or null to carry on.
  *
@@ -230,6 +198,7 @@ async function holdRefusal(
   };
 }
 
+/** Audio streaming, downloads and cover art. */
 export const mediaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   /** Inline playback — the URL the <audio> element points at. */
   app.get('/stream/:id', async (request, reply) => {
@@ -343,53 +312,14 @@ export const mediaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     });
   });
 
-  /**
-   * Lyrics for a track: an .lrc sitting beside the audio if there is one, then
-   * whatever the tags carry, then the online database.
-   *
-   * The sidecar wins because it is the one a person put there deliberately.
-   * Both it and a fetched result can be time-synced; tags essentially never
-   * are, which is why the online lookup runs even when the file has a lyrics
-   * tag that turned out to be a plain block.
-   */
+  /** Lyrics for a track, from wherever they turn up first (lib/lyrics.ts resolveLyrics). */
   app.get('/lyrics/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
     const track = library.getTrack(id);
     if (!track) return reply.code(404).send({ error: 'Track not found' });
 
-    if (track.lyricsFile) {
-      const abs = safeJoin(config.musicRoot, track.lyricsFile);
-      if (abs) {
-        try {
-          const text = await fsp.readFile(abs, 'utf8');
-          const { lines, plain } = parseLrc(text);
-          return { source: 'lrc', synced: lines, text: plain || text.slice(0, 20_000) };
-        } catch {
-          // Deleted since the scan — fall through to the embedded tags.
-        }
-      }
-    }
-
-    if (track.lyrics) return { source: 'tags', synced: [], text: track.lyrics };
-
-    // Radio streams and scrobbled plays have no file behind them, so there is
-    // nothing to look up against and nowhere to save a result.
-    if (isLocalTrack(id)) {
-      const online = await fetchOnline(track);
-      if (online) {
-        if (online.instrumental) {
-          return { source: 'lrclib', synced: [], text: '', instrumental: true };
-        }
-        const parsed = online.synced ? parseLrc(online.synced) : null;
-        if (online.synced) await saveSidecar(track, online.synced);
-        return {
-          source: 'lrclib',
-          synced: parsed?.lines ?? [],
-          text: online.plain || parsed?.plain || '',
-          instrumental: false,
-        };
-      }
-    }
+    const lyrics = await resolveLyrics(track);
+    if (lyrics) return lyrics;
 
     return reply.code(404).send({ error: 'No lyrics for this track' });
   });

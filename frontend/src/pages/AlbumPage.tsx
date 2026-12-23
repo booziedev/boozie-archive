@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Download, ListPlus, Play, Shuffle } from 'lucide-react';
 
 import { CoverImage } from '../components/CoverImage';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { PinButton } from '../components/PinButton';
 import { ShareButton } from '../components/ShareDialog';
 import { TrackRow } from '../components/TrackRow';
+import { TrackFilter, matchesFilter } from '../components/TrackFilter';
 import { ErrorState, TrackListSkeleton } from '../components/states';
 import { mediaUrl } from '../lib/api';
 import { useAlbum } from '../hooks/useLibrary';
@@ -16,6 +19,10 @@ import type { Track } from '../lib/types';
 export function AlbumPage() {
   const { id } = useParams<{ id: string }>();
   const query = useAlbum(id);
+  // The song search belongs to one page: moving to another one starts empty.
+  const [search, setSearch] = useState({ id, text: '' });
+  const filter = search.id === id ? search.text : '';
+  const setFilter = (text: string) => setSearch({ id, text });
   const { playTracks, enqueue, toggleShuffle, shuffle } = usePlayer();
 
   if (query.isError) {
@@ -42,15 +49,17 @@ export function AlbumPage() {
   const totalSize = tracks.reduce((sum, track) => sum + track.size, 0);
   const hiRes = tracks.some(isHiRes);
 
+  const shown = filter ? tracks.filter((t) => matchesFilter(filter, t.title, t.artist, t.album)) : tracks;
+
   // Group by disc so multi-disc releases read correctly.
   const discs = new Map<number, Track[]>();
-  for (const track of tracks) {
+  for (const track of shown) {
     const disc = track.discNo ?? 1;
     const list = discs.get(disc);
     if (list) list.push(track);
     else discs.set(disc, [track]);
   }
-  const multiDisc = discs.size > 1;
+  const multiDisc = discs.size > 1 && !filter;
 
   /**
    * The header's icon buttons.
@@ -186,6 +195,7 @@ export function AlbumPage() {
               </a>
             ))}
             <FavoriteButton kind="album" id={album.id} label={album.name} className={action} size={17} />
+            <PinButton pin={{ kind: 'album', id: album.id, name: album.name, subtitle: album.artistName }} className={action} />
             <ShareButton
               attachment={{
                 kind: 'album',
@@ -202,7 +212,11 @@ export function AlbumPage() {
       </header>
 
       {/* ---------------------------- track list -------------------------- */}
+      {tracks.length > 1 && <TrackFilter value={filter} onChange={setFilter} placeholder="Search this album" />}
       <section className="surface p-1.5">
+        {filter && shown.length === 0 && (
+          <p className="px-4 py-8 text-center text-sm text-zinc-500">No songs match “{filter.trim()}”.</p>
+        )}
         {[...discs.entries()]
           .sort((a, b) => a[0] - b[0])
           .map(([disc, discTracks]) => (

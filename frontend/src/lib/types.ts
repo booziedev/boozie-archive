@@ -81,6 +81,52 @@ export interface Lyrics {
   instrumental?: boolean;
 }
 
+/** A note from Genius, pinned to the timed lyrics it explains. */
+export interface LyricNote {
+  /** The small number shown beside the lyric. A repeated passage repeats it. */
+  n: number;
+  /** `at` of the first lyric line it covers. */
+  startAt: number;
+  /** `at` of the line the note opens under. */
+  anchorAt: number;
+  /** `at` of the first line after it; null at the end of the song. */
+  endAt: number | null;
+  /** Plain text. Never render it as HTML. */
+  text: string;
+  /** The note on genius.com. */
+  url: string;
+}
+
+export type RelationKind =
+  | 'samples'
+  | 'interpolates'
+  | 'sampledIn'
+  | 'coverOf'
+  | 'coveredBy'
+  | 'remixOf'
+  | 'remixedBy';
+
+/** Another song this one is tied to. */
+export interface SongRelation {
+  kind: RelationKind;
+  title: string;
+  /** Empty when the source doesn't say. */
+  artist: string;
+}
+
+export type LinerNotesSource = 'tags' | 'musicbrainz' | 'genius';
+
+export interface LinerNotes {
+  notes: LyricNote[];
+  /** Only the fields the file's own tags leave empty. */
+  credits: Credits;
+  relations: SongRelation[];
+  /** Where the credits and relations came from, only those actually used. */
+  sources: LinerNotesSource[];
+  /** A slow source is still being asked; asking again in a few seconds gets the rest. */
+  pending: boolean;
+}
+
 export interface Album {
   id: string;
   name: string;
@@ -92,6 +138,9 @@ export interface Album {
   duration: number;
   formats: string[];
   lossless: boolean;
+  /** Best bit depth / sample rate (Hz) among its lossless tracks; null when lossy or unknown. */
+  bitDepth?: number | null;
+  sampleRate?: number | null;
   addedAt: number;
   folder: string;
   hasCover: boolean;
@@ -689,4 +738,139 @@ export interface Favourites {
     albums: Saved<Album>[];
     artists: Saved<Artist>[];
   };
+}
+
+/** One of the member's Navidrome playlists, as offered for import. */
+export interface NavidromePlaylist {
+  id: string;
+  name: string;
+  comment: string;
+  songCount: number;
+  duration: number;
+  ownerName: string;
+  smart: boolean;
+  /** Imported into this account before; importing again updates it. */
+  imported: boolean;
+}
+
+export interface NavidromeImportResult {
+  navidromeId: string;
+  name: string;
+  playlistId: string | null;
+  updated: boolean;
+  matched: number;
+  total: number;
+  /** Songs that couldn't be found in the archive (first 200). */
+  missing: { title: string; artist: string }[];
+  missingCount: number;
+  truncated: boolean;
+  error: string | null;
+}
+
+/* ----------------------------------------------------- Home & Library layout
+ * Mirrors backend/src/lib/home.ts. The server normalises every layout it
+ * stores or returns, so the client can trust the shape it gets back.
+ */
+export type HomeSectionType =
+  | 'resume' | 'tiles' | 'pinned' | 'friends' | 'recent' | 'jump' | 'wrapped'
+  | 'rediscover' | 'onthisday' | 'top' | 'genre' | 'random' | 'artists' | 'radio';
+export type PinKind = 'album' | 'playlist' | 'artist' | 'liked' | 'downloads' | 'radio' | 'recap' | 'genre';
+export type LibraryTab = 'all' | 'playlists' | 'liked' | 'downloads' | 'albums' | 'artists' | 'generated';
+export type SectionView = 'row' | 'grid' | 'list';
+export type SectionSize = 's' | 'm' | 'l';
+
+export interface Pin {
+  kind: PinKind;
+  id: string;
+  name: string;
+  subtitle: string;
+}
+
+export interface HomeSection {
+  id: string;
+  type: HomeSectionType;
+  visible: boolean;
+  view: SectionView;
+  size: SectionSize;
+  count: number;
+  genre: string;
+}
+
+export interface TabSettings {
+  view: 'grid' | 'list' | 'compact';
+  sort: 'recent' | 'name' | 'played' | 'added' | 'year';
+  hiRes: boolean;
+  downloaded: boolean;
+  genre: string;
+}
+
+export interface Layout {
+  v: 1;
+  home: { greeting: boolean; tiles: Pin[]; sections: HomeSection[] };
+  library: {
+    tabs: { key: LibraryTab; visible: boolean }[];
+    open: LibraryTab;
+    settings: Partial<Record<LibraryTab, TabSettings>>;
+    /** 0 small, 1 medium, 2 large. */
+    coverSize: number;
+    pinnedFirst: boolean;
+  };
+  pins: Pin[];
+}
+
+/** One option of the albums page's quality filter. */
+export interface QualityOption {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/** Remote control between a member's own devices (backend lib/devices.ts). */
+export type DeviceKind = 'android' | 'windows' | 'web';
+
+export interface DeviceQueueItem {
+  id: string;
+  title: string;
+  artist: string;
+  coverId: string | null;
+}
+
+export interface DeviceState {
+  trackId: string | null;
+  title: string;
+  artist: string;
+  album: string;
+  albumId: string | null;
+  coverId: string | null;
+  durationMs: number;
+  positionMs: number;
+  playing: boolean;
+  volume: number;
+  shuffle: boolean;
+  repeat: 'off' | 'all' | 'one';
+  queue: DeviceQueueItem[];
+  offset: number;
+  index: number;
+  /** The last command this device carried out. */
+  ack: string | null;
+  reportedAt: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  controllable: boolean;
+  state: DeviceState | null;
+  seenAt: string;
+}
+
+export type DeviceCommandName =
+  | 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek' | 'volume' | 'shuffle' | 'repeat'
+  | 'playTracks' | 'queueAdd' | 'queueRemove' | 'queueMove' | 'jump';
+
+export interface DeviceCommand {
+  id: string;
+  command: DeviceCommandName;
+  args: Record<string, unknown> | null;
 }

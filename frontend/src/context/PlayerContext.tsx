@@ -128,7 +128,8 @@ export interface PlayerContextValue extends Playback {
   hold: PlaybackHold | null;
   setHold: (hold: PlaybackHold | null) => void;
 
-  playTracks: (tracks: Track[], startIndex?: number) => void;
+  /** `startAt` (seconds) starts the first track part-way, for taking over from another device. */
+  playTracks: (tracks: Track[], startIndex?: number, startAt?: number) => void;
   playNow: (track: Track) => void;
   /**
    * Loads one track and starts it partway in. Used by listen-along to follow
@@ -144,6 +145,11 @@ export interface PlayerContextValue extends Playback {
   skipBy: (seconds: number) => void;
   /** The element's own position, which never lags behind React state. */
   getPosition: () => number;
+  /**
+   * Both audio elements, for the visualizer's tap (lib/visualizer.ts) and
+   * nothing else: playback itself must only ever be driven from in here.
+   */
+  getDecks: () => HTMLAudioElement[];
 
   /** Per-device playback settings: crossfade, gapless, speed. */
   audio: AudioSettings;
@@ -160,6 +166,8 @@ export interface PlayerContextValue extends Playback {
   jumpTo: (orderPosition: number) => void;
   enqueue: (tracks: Track[], mode?: 'next' | 'end') => void;
   removeAt: (orderPosition: number) => void;
+  /** Moves an upcoming entry within the play order (positions as in `order`). */
+  moveAt: (from: number, to: number) => void;
   clearQueue: () => void;
 }
 
@@ -1038,7 +1046,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   ]);
 
   const playTracks = useCallback(
-    (tracks: Track[], startIndex = 0) => {
+    (tracks: Track[], startIndex = 0, startAt = 0) => {
       if (tracks.length === 0) return;
       const safeStart = Math.min(Math.max(0, startIndex), tracks.length - 1);
       const indices = tracks.map((_, index) => index);
@@ -1049,7 +1057,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       finishHandover();
       autoplayRef.current = true;
-      resumeTimeRef.current = 0;
+      resumeTimeRef.current = Math.max(0, startAt);
       setPlayback({ queue: tracks, order: nextOrder, position: nextPosition });
 
       // When the very same track is already loaded, `current` does not change,
@@ -1122,6 +1130,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const getPosition = useCallback(() => audioRef.current?.currentTime ?? 0, []);
+  const getDecks = useCallback(() => decksRef.current, []);
 
   const skipBy = useCallback(
     (seconds: number) => {
@@ -1184,6 +1193,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       let position = state.position;
       if (orderPosition < state.position) position -= 1;
       position = Math.max(0, Math.min(position, Math.max(0, order.length - 1)));
+      return { ...state, order, position };
+    });
+  }, []);
+
+  const moveAt = useCallback((from: number, to: number) => {
+    setPlayback((state) => {
+      const last = state.order.length - 1;
+      if (from === to || from < 0 || to < 0 || from > last || to > last) return state;
+      const order = [...state.order];
+      const [moved] = order.splice(from, 1);
+      order.splice(to, 0, moved!);
+      // The playing entry keeps playing; only its place in the order may shift.
+      let position = state.position;
+      if (from === state.position) position = to;
+      else if (from < state.position && to >= state.position) position -= 1;
+      else if (from > state.position && to <= state.position) position += 1;
       return { ...state, order, position };
     });
   }, []);
@@ -1293,6 +1318,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       seek,
       skipBy,
       getPosition,
+      getDecks,
       audio,
       setAudio,
       sleepTimerMinutes: sleepUntil === null ? null : Math.ceil((sleepUntil - Date.now()) / 60_000),
@@ -1305,6 +1331,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       jumpTo,
       enqueue,
       removeAt,
+      moveAt,
       clearQueue,
     }),
     [
@@ -1317,6 +1344,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       enqueue,
       error,
       getPosition,
+      getDecks,
       isLoading,
       isPlaying,
       jumpTo,
@@ -1332,6 +1360,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       previous,
       queue,
       removeAt,
+      moveAt,
       repeat,
       seek,
       seekNonce,
@@ -1352,8 +1381,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
 }
 
-export function usePlayer(): PlayerContextValue {
+/*
+ * While this browser is remote-controlling another device of the member's
+ * (context/DevicesContext.tsx), the whole interface drives that device: the
+ * remote supplies a stand-in player through this override, and every
+ * component using `usePlayer()` follows it without knowing. Anything about
+ * *this* device's own audio (presence, the visualizer's tap, carrying out
+ * commands) must use `useLocalPlayer()` instead.
+ */
+const PlayerOverrideContext = createContext<PlayerContextValue | null>(null);
+export const PlayerOverrideProvider = PlayerOverrideContext.Provider;
+
+export function useLocalPlayer(): PlayerContextValue {
   const context = useContext(PlayerContext);
   if (!context) throw new Error('usePlayer must be used inside <PlayerProvider>');
   return context;
+}
+
+export function usePlayer(): PlayerContextValue {
+  const local = useLocalPlayer();
+  return useContext(PlayerOverrideContext) ?? local;
 }

@@ -9,6 +9,7 @@ import fastifyStatic from '@fastify/static';
 
 import { config } from './config.js';
 import { library } from './lib/library.js';
+import { startLibraryWatcher } from './lib/watcher.js';
 import { assertDatabaseReachable, closePool, runMigrations } from './db/pool.js';
 import { AuthError, pruneExpiredSessions, resolveSession } from './lib/auth.js';
 import { startScrobblePoller } from './lib/scrobbles.js';
@@ -20,6 +21,11 @@ import { describeFrontendBuild } from './lib/build.js';
 import { historyRoutes } from './routes/history.js';
 import { mediaRoutes } from './routes/media.js';
 import { playlistRoutes } from './routes/playlists.js';
+import { navidromeRoutes } from './routes/navidrome.js';
+import { homeRoutes } from './routes/home.js';
+import { deviceRoutes } from './routes/devices.js';
+import { linerNoteRoutes } from './routes/linerNotes.js';
+import { pruneDevices } from './lib/devices.js';
 import { presenceRoutes } from './routes/presence.js';
 import { radioRoutes } from './routes/radio.js';
 import { scrobbleRoutes } from './routes/scrobbles.js';
@@ -194,6 +200,11 @@ async function main() {
     '/api/history',
     '/api/favourites',
     '/api/playlists',
+    '/api/navidrome',
+    '/api/home',
+    '/api/devices',
+    // Costs calls to other people's servers, so it is for members only.
+    '/api/liner-notes',
     '/api/playlist-cover/',
     '/api/station-cover/',
     // Album downloads follow the library's rules; a playlist download follows
@@ -331,6 +342,10 @@ async function main() {
     await app.register(historyRoutes, { prefix: '/api' });
     await app.register(favouriteRoutes, { prefix: '/api' });
     await app.register(playlistRoutes, { prefix: '/api' });
+    await app.register(navidromeRoutes, { prefix: '/api' });
+    await app.register(homeRoutes, { prefix: '/api' });
+    await app.register(deviceRoutes, { prefix: '/api' });
+    await app.register(linerNoteRoutes, { prefix: '/api' });
     await app.register(radioRoutes, { prefix: '/api' });
     await app.register(scrobbleRoutes, { prefix: '/api' });
     await app.register(showcaseRoutes, { prefix: '/api' });
@@ -469,6 +484,8 @@ async function main() {
     library.rescan(app.log).catch((error) => app.log.error({ err: error }, 'Initial scan failed'));
   }
 
+  const stopWatching = config.watchMusicRoot ? startLibraryWatcher(app.log) : null;
+
   let timer: NodeJS.Timeout | null = null;
   if (config.scanIntervalMinutes > 0) {
     timer = setInterval(
@@ -496,6 +513,7 @@ async function main() {
         pruneExpiredSessions().catch((error) =>
           app.log.warn(`Session cleanup failed: ${(error as Error).message}`),
         );
+        pruneDevices().catch((error) => app.log.warn(`Device cleanup failed: ${(error as Error).message}`));
       },
       60 * 60_000,
     );
@@ -506,6 +524,7 @@ async function main() {
     process.on(signal, () => {
       app.log.info(`${signal} received, shutting down`);
       if (timer) clearInterval(timer);
+      stopWatching?.();
       if (cleanupTimer) clearInterval(cleanupTimer);
       if (scrobbleTimer) clearInterval(scrobbleTimer);
       app

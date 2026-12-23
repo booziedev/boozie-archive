@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Boozie Archive</title>
+  <style>
+    :root { --accent: 124 92 255; --glow: 236 72 153; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      background:
+        radial-gradient(1200px 600px at 15% -10%, rgb(var(--accent) / 0.18), transparent 60%),
+        radial-gradient(900px 500px at 85% 0%, rgb(var(--glow) / 0.10), transparent 55%),
+        #06060a;
+      color: #e4e4e7;
+      display: grid; place-items: center;
+      -webkit-user-select: none; user-select: none;
+    }
+    main {
+      width: min(420px, calc(100vw - 32px));
+      padding: 32px 28px 28px;
+      border-radius: 24px;
+      border: 1px solid rgb(255 255 255 / 0.06);
+      background: rgb(14 14 22 / 0.72);
+      box-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.8);
+      backdrop-filter: blur(24px);
+      text-align: center;
+    }
+    img { width: 72px; height: 72px; border-radius: 20px; box-shadow: 0 0 0 1px rgb(var(--accent) / 0.35), 0 12px 40px -12px rgb(var(--accent) / 0.55); }
+    h1 { margin: 18px 0 6px; font-size: 22px; font-weight: 700; color: #fff; }
+    p { margin: 0; font-size: 14px; color: #a1a1aa; line-height: 1.5; }
+    form { margin-top: 22px; display: grid; gap: 12px; text-align: left; }
+    label { font-size: 12px; font-weight: 600; color: #a1a1aa; padding-left: 4px; }
+    input {
+      height: 46px; width: 100%; padding: 0 18px;
+      border-radius: 999px; border: 1px solid rgb(255 255 255 / 0.1);
+      background: rgb(255 255 255 / 0.04); color: #f4f4f5; font: inherit; font-size: 15px;
+      outline: none; transition: border-color .15s, background .15s;
+      -webkit-user-select: text; user-select: text;
+    }
+    input:focus { border-color: rgb(var(--accent) / 0.6); background: rgb(255 255 255 / 0.07); }
+    button {
+      height: 46px; border: 0; border-radius: 999px; cursor: pointer;
+      background: rgb(var(--accent)); color: #fff; font: inherit; font-size: 15px; font-weight: 600;
+      box-shadow: 0 0 0 1px rgb(var(--accent) / 0.35), 0 12px 40px -12px rgb(var(--accent) / 0.55);
+      transition: filter .15s, opacity .15s;
+    }
+    button:hover { filter: brightness(1.1); }
+    button:disabled { opacity: .55; cursor: default; }
+    .error { min-height: 20px; font-size: 13px; color: #fca5a5; padding-left: 4px; }
+    .status { display: none; margin-top: 22px; color: #a1a1aa; font-size: 14px; }
+    .spinner {
+      width: 26px; height: 26px; margin: 0 auto 12px; border-radius: 50%;
+      border: 3px solid rgb(255 255 255 / 0.1); border-top-color: rgb(var(--accent));
+      animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    body.connecting form { display: none; }
+    body.connecting .status { display: block; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="logo.png" alt="" />
+    <h1>Boozie Archive</h1>
+    <p>Connect to your archive to start listening.</p>
+    <div class="status"><div class="spinner"></div><span id="status">Connecting…</span></div>
+    <form id="form" autocomplete="off">
+      <label for="server">Archive address</label>
+      <input id="server" type="text" inputmode="url" spellcheck="false" placeholder="archive.example.com" required />
+      <div class="error" id="error" role="alert"></div>
+      <button id="go" type="submit">Connect</button>
+    </form>
+  </main>
+  <script>
+    const { invoke } = window.__TAURI__.core;
+    const form = document.getElementById('form');
+    const input = document.getElementById('server');
+    const error = document.getElementById('error');
+    const status = document.getElementById('status');
+    const go = document.getElementById('go');
+
+    async function connect(url) {
+      error.textContent = '';
+      go.disabled = true;
+      document.body.classList.add('connecting');
+      status.textContent = 'Connecting to ' + url.replace(/^https?:\/\//, '').replace(/\/$/, '') + '…';
+      try {
+        await invoke('connect', { url });
+        // The app opens the archive in this window; nothing more to do here.
+      } catch (e) {
+        document.body.classList.remove('connecting');
+        error.textContent = String(e);
+        go.disabled = false;
+        input.focus();
+      }
+    }
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      connect(input.value);
+    });
+
+    (async () => {
+      const saved = await invoke('saved_server').catch(() => null);
+      const changing = new URLSearchParams(location.search).has('change');
+      if (saved) input.value = saved;
+      if (saved && !changing) connect(saved);
+      else input.focus();
+    })();
+  </script>
+</body>
+</html>

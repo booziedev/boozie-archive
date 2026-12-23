@@ -27,3 +27,8 @@ pm2.log
 Thumbs.db
 .vscode/
 .idea/
+
+# Windows app build output
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/Cargo.lock

@@ -1,0 +1,147 @@
+name: Windows app
+
+on:
+  push:
+    branches: [claude/android-app]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
+  # Everything but the release, so a change is tried before it is merged.
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/src-tauri/target
+          key: windows-cargo-${{ hashFiles('desktop/src-tauri/Cargo.toml') }}
+          restore-keys: windows-cargo-
+
+      - name: Set version
+        shell: pwsh
+        run: |
+          $v = "1.0.${{ github.run_number }}"
+          (Get-Content tauri.conf.json) -replace '"version": "1.0.0"', "`"version`": `"$v`"" | Set-Content tauri.conf.json
+          (Get-Content Cargo.toml) -replace '^version = "1.0.0"', "version = `"$v`"" | Set-Content Cargo.toml
+          "APP_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      # The same key and secrets as the Android app (see android.yml), so there
+      # is one thing to back up. It is self-made, so Windows still calls the
+      # publisher unknown on first run. What it proves is that two builds came
+      # from the same place.
+      - name: Sign
+        shell: pwsh
+        env:
+          KEYSTORE_B64: ${{ secrets.BOOZIE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.BOOZIE_KEYSTORE_PASSWORD }}
+        run: |
+          if (-not $env:KEYSTORE_B64) {
+            Write-Output "::warning::No BOOZIE_KEYSTORE_BASE64 secret, so the Windows app is not signed."
+            exit 0
+          }
+          $exe = "target/release/boozie-archive-desktop.exe"
+          $pfx = Join-Path $env:RUNNER_TEMP "boozie.pfx"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) { Write-Error "signtool.exe is not on this runner"; exit 1 }
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:KEYSTORE_B64.Trim()))
+            & $signtool.FullName sign /fd SHA256 /d "Boozie Archive" /f $pfx /p $env:KEYSTORE_PASSWORD $exe
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          } finally {
+            Remove-Item $pfx -ErrorAction SilentlyContinue
+          }
+          $signature = Get-AuthenticodeSignature $exe
+          if (-not $signature.SignerCertificate -or $signature.Status -in 'NotSigned', 'HashMismatch') {
+            Write-Error "The signature did not take: $($signature.Status)"; exit 1
+          }
+          Write-Output "Signed by $($signature.SignerCertificate.Subject), $($signature.SignerCertificate.GetCertHashString('SHA256'))"
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          # A stand-in archive on this machine: the app should find it from the
+          # saved address, check its health and open it in the window.
+          $stub = @'
+          import http.server, json
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path.startswith('/api/health'):
+                      body = json.dumps({'status': 'ok', 'indexed': True}).encode(); kind = 'application/json'
+                  else:
+                      body = b'<html><body style="background:#06060a;color:#fff;font:40px sans-serif;display:grid;place-items:center;height:100vh;margin:0">Stand-in archive opened</body></html>'; kind = 'text/html'
+                  self.send_response(200); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+          http.server.HTTPServer(('127.0.0.1', 18981), H).serve_forever()
+          '@
+          $stub | Set-Content "$env:RUNNER_TEMP/stub.py"
+          $server = Start-Process -FilePath python -ArgumentList "$env:RUNNER_TEMP/stub.py" -PassThru
+          $cfg = Join-Path $env:APPDATA "dev.boozie.archive.desktop"
+          New-Item -ItemType Directory -Force -Path $cfg | Out-Null
+          '{ "server": "http://127.0.0.1:18981/" }' | Set-Content (Join-Path $cfg "config.json")
+          Start-Sleep -Seconds 2
+
+          $exe = "target/release/boozie-archive-desktop.exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { Write-Error "The app exited on its own (code $($p.ExitCode))"; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          try {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$env:RUNNER_TEMP/shot.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $small = New-Object System.Drawing.Bitmap $bmp, ([int]($b.Width / 2)), ([int]($b.Height / 2))
+            $ms = New-Object System.IO.MemoryStream
+            $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Output "SHOT-BEGIN"
+            $s = [Convert]::ToBase64String($ms.ToArray())
+            for ($i = 0; $i -lt $s.Length; $i += 3000) { Write-Output $s.Substring($i, [Math]::Min(3000, $s.Length - $i)) }
+            Write-Output "SHOT-END"
+          } catch { Write-Output "No screenshot: $_" }
+          Stop-Process -Id $p.Id -Force
+          Stop-Process -Id $server.Id -Force
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item target/release/boozie-archive-desktop.exe "out/BoozieArchive-$env:APP_VERSION-portable.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BoozieArchive-windows
+          path: desktop/src-tauri/out/*.exe
+
+      - name: Release
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "desktop-v$env:APP_VERSION" (Get-ChildItem out/*.exe).FullName `
+            --target "${{ github.sha }}" --prerelease `
+            --title "Boozie Archive for Windows $env:APP_VERSION" `
+            --notes "Portable Windows app. Download the .exe and run it; no installer. Needs the WebView2 runtime, which Windows 10 and 11 already include."

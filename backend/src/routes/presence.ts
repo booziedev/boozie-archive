@@ -30,8 +30,9 @@ export const presenceRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
    * instead of leaving a ghost until it expires.
    */
   app.put('/presence', async (request) => {
-    const body = (request.body ?? {}) as { now?: unknown };
-    return heartbeat(request.user!.id, body.now ?? null);
+    const body = (request.body ?? {}) as { now?: unknown; deviceId?: unknown };
+    const deviceId = typeof body.deviceId === 'string' && /^[A-Za-z0-9_-]{12,64}$/.test(body.deviceId) ? body.deviceId : null;
+    return heartbeat(request.user!.id, body.now ?? null, deviceId);
   });
 
   /**

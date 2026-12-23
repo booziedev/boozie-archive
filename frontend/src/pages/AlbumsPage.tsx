@@ -16,6 +16,7 @@ export function AlbumsPage() {
     q: debouncedQuery || undefined,
     genre: state.genre || undefined,
     year: state.year === '' ? undefined : state.year,
+    quality: state.quality || undefined,
     sort: state.sort,
     limit: state.limit,
   });
@@ -44,6 +45,8 @@ export function AlbumsPage() {
         onGenreChange={(genre) => update({ genre })}
         year={state.year}
         onYearChange={(year) => update({ year })}
+        quality={state.quality}
+        onQualityChange={(quality) => update({ quality })}
         total={total}
         unit="albums"
       />

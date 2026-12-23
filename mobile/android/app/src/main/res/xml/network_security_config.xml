@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTPS everywhere by default (Funnel). Plain HTTP is allowed because the
+  archive is also reachable at its LAN/tailnet address (http://<pi>:1981),
+  where TLS ends at Funnel and doesn't exist — the same trade the site makes.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

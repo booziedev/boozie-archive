@@ -27,6 +27,20 @@ export interface ListQuery {
   bpmMax?: number;
   /** Tracks only: musical key exactly as the tag writes it. */
   key?: string;
+  /**
+   * Albums only: "lossless", "hires", "cd", "lossy", or one exact format as
+   * "<bits>-<hz>", e.g. "24-96000" (see `qualityKey`).
+   */
+  quality?: string;
+}
+
+/** "24-96000" — the URL-friendly key for one bit depth / sample rate pair. */
+export function qualityKey(bits: number, rate: number) {
+  return `${bits}-${rate}`;
+}
+
+function isHiRes(a: Album) {
+  return a.lossless && ((a.bitDepth ?? 16) > 16 || (a.sampleRate ?? 44100) > 48000);
 }
 
 const EMPTY_INDEX: LibraryIndex = {
@@ -63,6 +77,8 @@ export class Library {
   private genreCounts = new Map<string, number>();
   private yearCounts = new Map<number, number>();
   private formatCounts = new Map<string, number>();
+  /** Albums per exact lossless resolution ("24-96000"), for the quality filter. */
+  private qualityCounts = new Map<string, number>();
   private totalSize = 0;
   private totalDuration = 0;
 
@@ -174,6 +190,7 @@ export class Library {
     this.genreCounts = new Map();
     this.yearCounts = new Map();
     this.formatCounts = new Map();
+    this.qualityCounts = new Map();
     this.totalSize = 0;
     this.totalDuration = 0;
 
@@ -216,6 +233,29 @@ export class Library {
 
     // Album track lists are served in playback order.
     for (const tracks of this.tracksByAlbum.values()) tracks.sort(compareTrackOrder);
+
+    // Each album's best lossless resolution, for the quality filter. Derived
+    // here rather than stored, so no rescan is needed and it can't go stale.
+    this.qualityCounts = new Map();
+    for (const album of index.albums) {
+      let bits = 0;
+      let rate = 0;
+      for (const t of this.tracksByAlbum.get(album.id) ?? []) {
+        if (!t.lossless) continue;
+        const b = t.bitsPerSample ?? 0;
+        const r = t.sampleRate ?? 0;
+        if (b > bits || (b === bits && r > rate)) {
+          bits = b;
+          rate = r;
+        }
+      }
+      album.bitDepth = album.lossless && bits > 0 ? bits : null;
+      album.sampleRate = album.lossless && rate > 0 ? rate : null;
+      if (album.bitDepth && album.sampleRate) {
+        const key = qualityKey(album.bitDepth, album.sampleRate);
+        this.qualityCounts.set(key, (this.qualityCounts.get(key) ?? 0) + 1);
+      }
+    }
     for (const albums of this.albumsByArtist.values()) {
       albums.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     }
@@ -302,8 +342,43 @@ export class Library {
       items = items.filter((a) => a.genres.some((g) => g.toLowerCase() === genre));
     }
     if (query.year) items = items.filter((a) => a.year === query.year);
+    if (query.quality) {
+      const q = query.quality;
+      items = items.filter((a) => {
+        switch (q) {
+          case 'lossless': return a.lossless;
+          case 'lossy': return !a.lossless;
+          case 'hires': return isHiRes(a);
+          case 'cd': return a.lossless && !isHiRes(a);
+          default: return Boolean(a.bitDepth && a.sampleRate && qualityKey(a.bitDepth, a.sampleRate) === q);
+        }
+      });
+    }
 
     return paginate(sortEntities(items, query.sort ?? 'name'), query);
+  }
+
+  /**
+   * The album quality filter's options: the broad groups, then every exact
+   * bit depth / sample rate in the library, best first, each with its count.
+   */
+  albumQualities(): { key: string; label: string; count: number }[] {
+    const albums = this.index.albums;
+    const groups = [
+      { key: 'lossless', label: 'All lossless', count: albums.filter((a) => a.lossless).length },
+      { key: 'hires', label: 'Hi-Res', count: albums.filter(isHiRes).length },
+      { key: 'cd', label: 'CD quality', count: albums.filter((a) => a.lossless && !isHiRes(a)).length },
+      { key: 'lossy', label: 'Lossy', count: albums.filter((a) => !a.lossless).length },
+    ];
+    const exact = [...this.qualityCounts.entries()]
+      .map(([key, count]) => {
+        const [bits, rate] = key.split('-').map(Number) as [number, number];
+        const khz = rate / 1000;
+        return { key, bits, rate, label: `${bits}-bit / ${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`, count };
+      })
+      .sort((a, b) => b.bits - a.bits || b.rate - a.rate)
+      .map(({ key, label, count }) => ({ key, label, count }));
+    return [...groups.filter((g) => g.count > 0), ...exact];
   }
 
   listTracks(query: ListQuery & { artistId?: string; albumId?: string }): Page<Track> {

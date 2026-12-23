@@ -222,6 +222,7 @@ export async function updatePrivacy(
 export async function heartbeat(
   userId: string,
   raw: unknown,
+  deviceId: string | null = null,
 ): Promise<{ now: NowPlaying | null; party: PartyState | null }> {
   const input = cleanNowPlaying(raw);
 
@@ -236,10 +237,26 @@ export async function heartbeat(
    * empty room. Nothing here is returned to anyone the settings don't permit,
    * and the row expires on its own once the heartbeats stop.
    */
+  /*
+   * One status per account, but a member can have several devices open. A
+   * device that isn't playing (paused, idle, or just retracting) must not
+   * overwrite or clear a status another device is actively playing, or the
+   * two take turns and friends see it flick between them. The playing device
+   * always wins; a device always replaces its own status; and anything older
+   * than the TTL is fair game.
+   */
+  let applied = true;
   if (!input) {
-    await clearNowPlaying(userId);
+    const cleared = await pool.query(
+      `DELETE FROM listening_status
+        WHERE user_id = $1
+          AND ($2::text IS NULL OR device_id IS NULL OR device_id = $2 OR NOT is_playing
+               OR updated_at < now() - ($3 || ' seconds')::interval)`,
+      [userId, deviceId, String(config.presenceTtlSeconds)],
+    );
+    applied = (cleared.rowCount ?? 0) > 0;
   } else {
-    await pool.query(
+    const written = await pool.query(
       /*
        * Always stamped 'archive', and it always wins: this is a player
        * reporting what it is doing at this instant, where a polled Last.fm
@@ -248,13 +265,21 @@ export async function heartbeat(
        */
       `INSERT INTO listening_status
          (user_id, track_id, title, artist, album, album_id, cover_id,
-          duration, position, is_playing, source, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'archive', now())
+          duration, position, is_playing, source, updated_at, device_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'archive', now(), $11)
        ON CONFLICT (user_id) DO UPDATE SET
          track_id = EXCLUDED.track_id, title = EXCLUDED.title, artist = EXCLUDED.artist,
          album = EXCLUDED.album, album_id = EXCLUDED.album_id, cover_id = EXCLUDED.cover_id,
          duration = EXCLUDED.duration, position = EXCLUDED.position,
-         is_playing = EXCLUDED.is_playing, source = 'archive', updated_at = now()`,
+         is_playing = EXCLUDED.is_playing, source = 'archive', updated_at = now(),
+         device_id = EXCLUDED.device_id
+       WHERE EXCLUDED.is_playing
+          OR NOT listening_status.is_playing
+          OR listening_status.source <> 'archive'
+          OR EXCLUDED.device_id IS NULL
+          OR listening_status.device_id IS NULL
+          OR listening_status.device_id = EXCLUDED.device_id
+          OR listening_status.updated_at < now() - ($12 || ' seconds')::interval`,
       [
         userId,
         input.trackId,
@@ -266,11 +291,15 @@ export async function heartbeat(
         input.duration,
         input.position ?? 0,
         input.isPlaying ?? false,
+        deviceId,
+        String(config.presenceTtlSeconds),
       ],
     );
+    applied = (written.rowCount ?? 0) > 0;
   }
 
-  const party = await pushHostState(userId, input);
+  // Only the device that owns the status steers a listen-along session.
+  const party = await pushHostState(userId, input, applied);
   return { now: input ? await myNowPlaying(userId) : null, party };
 }
 
@@ -546,6 +575,7 @@ export async function endHostedParties(userId: string) {
 async function pushHostState(
   userId: string,
   input: NowPlayingInput | null,
+  push = true,
 ): Promise<PartyState | null> {
   const { rows } = await pool.query<PartyRow>(
     `${PARTY_SELECT} WHERE p.host_id = $1 AND p.ended_at IS NULL`,
@@ -553,6 +583,7 @@ async function pushHostState(
   );
   const party = rows[0];
   if (!party) return null;
+  if (!push) return toPartyState(party, userId);
 
   await pool.query(
     `UPDATE listen_parties
