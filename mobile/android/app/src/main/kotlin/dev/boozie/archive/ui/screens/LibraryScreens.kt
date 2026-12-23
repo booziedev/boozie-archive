@@ -424,10 +424,14 @@ fun AlbumScreen(id: String) {
                 if (search.active && shown.isEmpty()) item { NoSearchMatches(search.query) }
                 var lastDisc: Int? = null
                 shown.forEach { t ->
-                    if (multiDisc && t.discNo != lastDisc) {
-                        lastDisc = t.discNo
-                        item(key = "disc-${t.discNo}") {
-                            Text("DISC ${t.discNo ?: "?"}", color = Zinc.c500, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
+                    // A song without a disc tag counts as disc 1, as it does in the server's
+                    // sorting. On its own it would split disc 1 and repeat a heading's key,
+                    // which crashes the list.
+                    val disc = t.discNo ?: 1
+                    if (multiDisc && disc != lastDisc) {
+                        lastDisc = disc
+                        item(key = "disc-$disc") {
+                            Text("DISC $disc", color = Zinc.c500, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp))
                         }
                     }
                     item(key = t.id) {

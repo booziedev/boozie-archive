@@ -268,7 +268,9 @@ fun NowPlayingScreen(onClose: () -> Unit) {
                 animate(dragY, sheetHeight.toFloat(), animationSpec = tween(200)) { v, _ -> dragY = v }
                 onClose()
             } else {
-                animate(dragY, 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f)) { v, _ -> dragY = v }
+                // This spring dips just below zero before it settles, and a negative corner
+                // radius crashes the app: a tap that slid a little was enough to do it.
+                animate(dragY, 0f, animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f)) { v, _ -> dragY = v.coerceAtLeast(0f) }
             }
         },
     )
@@ -279,7 +281,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
             .onSizeChanged { sheetHeight = it.height.coerceAtLeast(1) }
             .graphicsLayer {
                 translationY = dragY
-                val corner = (dragY / 6f).coerceAtMost(28.dp.toPx())
+                val corner = (dragY / 6f).coerceIn(0f, 28.dp.toPx())
                 shape = RoundedCornerShape(corner)
                 clip = dragY > 0f
             },
