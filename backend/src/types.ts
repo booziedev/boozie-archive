@@ -215,4 +215,6 @@ export interface LinerNotes {
   relations: SongRelation[];
   /** Where the credits and relations came from, only those actually used. */
   sources: LinerNotesSource[];
+  /** A slow source is still being asked; asking again in a few seconds gets the rest. */
+  pending: boolean;
 }

@@ -22,6 +22,8 @@ export function useLinerNotes(track: Track, enabled: boolean, lyricsKey = '') {
     enabled: enabled && !isRadio(track),
     retry: false,
     staleTime: 5 * 60 * 1000,
+    // The first look at a song can be answered before every source has been.
+    refetchInterval: (query) => (query.state.data?.pending ? 3000 : false),
   });
 }
 

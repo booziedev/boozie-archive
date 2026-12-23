@@ -242,9 +242,8 @@ private fun AddToPlaylist(tracks: List<Track>, onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackDetails(track: Track, onDismiss: () -> Unit) {
-    // A failure, or an archive without the feature, just leaves the tags as they are.
     val online by produceState<LinerNotes?>(null, track.id) {
-        value = runCatching { Api.linerNotes(track.id) }.getOrNull()
+        Api.linerNotesFlow(track.id).collect { value = it }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Ink.c850) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {

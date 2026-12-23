@@ -50,6 +50,15 @@ const memory = new TtlCache<Found>(60 * 60 * 1000, 300);
 const partial = new TtlCache<Found>(5 * 60 * 1000, 300);
 const inFlight = new InFlight<Found>();
 
+/**
+ * How long a reply waits for the slowest source. MusicBrainz can take ten
+ * seconds on a busy evening, and the notes, which come from Genius, shouldn't
+ * miss the first verse over it. The lookup carries on after the reply.
+ */
+const PATIENCE_MS = 2500;
+/** What a lookup still running has found so far. */
+const soFar = new Map<string, Found>();
+
 function enabledSources(): Online[] {
   const sources: Online[] = [];
   if (geniusEnabled()) sources.push('genius');
@@ -101,10 +110,10 @@ async function store(track: Track, found: Found): Promise<void> {
 }
 
 /** Asks every source at once; one being down doesn't lose the other's answer. */
-async function askOnline(track: Track): Promise<Found> {
+async function askOnline(track: Track, progress: Found): Promise<Found> {
   const [genius, musicbrainz] = await Promise.allSettled([
-    geniusEnabled() ? fetchGenius(track) : null,
-    musicbrainzEnabled() ? fetchMusicBrainz(track) : null,
+    geniusEnabled() ? fetchGenius(track).then((found) => (progress.genius = found)) : null,
+    musicbrainzEnabled() ? fetchMusicBrainz(track).then((found) => (progress.musicbrainz = found)) : null,
   ]);
   const asked = enabledSources().filter(
     (source) => (source === 'genius' ? genius : musicbrainz).status === 'fulfilled',
@@ -116,6 +125,8 @@ async function askOnline(track: Track): Promise<Found> {
   };
 }
 
+const keyOf = (track: Track) => `${track.id}\u0000${track.title}\u0000${track.artist}`;
+
 async function lookUp(track: Track): Promise<Found> {
   const sources = enabledSources();
   if (sources.length === 0 || !track.title || !track.artist) {
@@ -123,7 +134,7 @@ async function lookUp(track: Track): Promise<Found> {
   }
 
   const keep = config.linerNotesTtlDays > 0;
-  const key = `${track.id}\u0000${track.title}\u0000${track.artist}`;
+  const key = keyOf(track);
 
   return inFlight.run(key, async () => {
     const stored = keep ? await readStored(track) : null;
@@ -131,7 +142,14 @@ async function lookUp(track: Track): Promise<Found> {
     const recent = partial.get(key) ?? (keep ? undefined : memory.get(key));
     if (recent) return recent;
 
-    const found = await askOnline(track);
+    // An old answer is worth showing while the new one is fetched.
+    const progress: Found = {
+      asked: [],
+      genius: stored?.found.genius ?? null,
+      musicbrainz: stored?.found.musicbrainz ?? null,
+    };
+    soFar.set(key, progress);
+    const found = await askOnline(track, progress).finally(() => soFar.delete(key));
     if (found.asked.length === sources.length) {
       if (keep) await store(track, found);
       else memory.set(key, found);
@@ -196,7 +214,16 @@ function mergeRelations(found: Found, used: Set<LinerNotesSource>): SongRelation
 }
 
 export async function linerNotes(track: Track): Promise<LinerNotes> {
-  const found = await lookUp(track);
+  const lookup = lookUp(track);
+  let timer: NodeJS.Timeout | undefined;
+  const early = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), PATIENCE_MS);
+  });
+  const settled = await Promise.race([lookup, early]).finally(() => clearTimeout(timer));
+  // Nobody is waiting on it any more, so a late failure has nowhere to go.
+  if (!settled) lookup.catch(() => undefined);
+  const found = settled ?? { ...(soFar.get(keyOf(track)) ?? { asked: [], genius: null, musicbrainz: null }) };
+
   const used = new Set<LinerNotesSource>();
   const credits = mergeCredits(track, found, used);
   const relations = mergeRelations(found, used);
@@ -210,6 +237,7 @@ export async function linerNotes(track: Track): Promise<LinerNotes> {
     credits,
     relations,
     sources: (['tags', 'musicbrainz', 'genius'] as const).filter((source) => used.has(source)),
+    pending: settled === null,
   };
 }
 

@@ -139,6 +139,8 @@ data class LinerNotes(
     val relations: List<SongRelation> = emptyList(),
     /** Where credits and relations came from: "tags", "musicbrainz", "genius". */
     val sources: List<String> = emptyList(),
+    /** A slow source is still being asked; asking again in a few seconds gets the rest. */
+    val pending: Boolean = false,
 ) {
     /** Samples, covers and remixes as label/value rows, in the order a sleeve would print them. */
     fun relationRows(): List<Pair<String, String>> = RELATION_LABELS.mapNotNull { (kind, label) ->

@@ -112,7 +112,6 @@ import dev.boozie.archive.ui.components.isHiRes
 import dev.boozie.archive.ui.components.qualityLabel
 import dev.boozie.archive.ui.theme.LocalAccent
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlin.math.abs
 
 /** How long the controls stay up after the last touch while music plays. */
@@ -173,9 +172,7 @@ fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModi
     val notes by produceState<List<LyricNote>>(emptyList(), track.id, synced) {
         value = emptyList()
         if (synced.isNotEmpty() && !track.isRadio) {
-            val found = runCatching { Api.linerNotes(track.id).notes }.getOrDefault(emptyList())
-            // A slow answer for the last song mustn't replace this one's.
-            if (isActive) value = found
+            Api.linerNotesFlow(track.id).collect { value = it.notes }
         }
     }
     val notesOn by Prefs.linerNotes.collectAsState()

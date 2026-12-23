@@ -444,6 +444,8 @@ Notes from Genius that open under the lyric they explain, plus fuller credits in
   opens with the first and sits under the last; a longer passage gets it under its first line. A repeated chorus
   repeats its note and number. Anything ambiguous is dropped: no note is better than one under the wrong line.
   Only notes Genius's editors accepted, or the artist verified, are used.
+- **Slow sources**: a reply waits at most 2.5 s, then goes out with what there is and `pending: true`; the lookup
+  carries on and clients ask again. MusicBrainz often says "busy" (503), so it is retried, within its queue.
 - **No timed lyrics, no notes.** The book button is hidden then, for radio, and for songs without notes.
 - **Site** (and so Windows): `hooks/useLinerNotes.ts`, `lib/lyricSettings.ts` (on/off, per device, default
   off), `LyricsView`'s `NoteBox`, the book in `NowPlayingScreen`'s actions row. When a box above the current

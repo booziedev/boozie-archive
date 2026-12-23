@@ -1,5 +1,9 @@
 package dev.boozie.archive.data
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -69,6 +73,20 @@ object Api {
 
     /** Kept like the other library reads, so notes and credits seen once are there offline. */
     suspend fun linerNotes(trackId: String): LinerNotes = Core.get("/api/liner-notes/${Core.enc(trackId)}")
+
+    /**
+     * Liner notes as they come in. The first look at a song can be answered
+     * before every source has been, so this asks again, for up to half a minute.
+     * A failure, or an archive without the feature, just ends it.
+     */
+    fun linerNotesFlow(trackId: String): Flow<LinerNotes> = flow {
+        for (attempt in 1..10) {
+            val answer = linerNotes(trackId)
+            emit(answer)
+            if (!answer.pending) break
+            delay(3_000)
+        }
+    }.catch { }
 
     // ---------------------------------------------------------------- history
     suspend fun recentPlays(limit: Int = 20): List<PlayRecord> =

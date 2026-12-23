@@ -14,6 +14,12 @@ import { mainName, sameArtist, sameTitle, songTitle } from './noteMatch.js';
 const FETCH_TIMEOUT_MS = 10_000;
 /** A little over the second they ask for, so clock jitter never lands us inside it. */
 const SPACING_MS = 1100;
+/**
+ * Tries per question. Their servers answer 503 "busy, retry in a second" to
+ * anybody when loaded, which is most evenings, and asking again usually works.
+ * Each try takes its own turn in the queue, so this never goes over the limit.
+ */
+const TRIES = 4;
 /** Past this many waiting, give up now rather than answer a minute late. */
 const MAX_WAITING = 20;
 /** How far a recording's length may differ from the file's, in seconds. */
@@ -54,10 +60,15 @@ async function turn(): Promise<void> {
 }
 
 /** Null is "they don't have it"; a throw is "we couldn't ask". Same split as lib/lyrics.ts. */
-async function ask(pathname: string, params: Record<string, string>): Promise<Json | null> {
+async function ask(pathname: string, params: Record<string, string>, tries = TRIES): Promise<Json | null> {
   await turn();
   const url = new URL(`${config.musicbrainzApiBase.replace(/\/$/, '')}/ws/2${pathname}`);
   url.search = new URLSearchParams({ ...params, fmt: 'json' }).toString();
+
+  const again = async (seconds: number) => {
+    await pause(seconds * 1000);
+    return ask(pathname, params, tries - 1);
+  };
 
   const response = await fetch(url, {
     headers: {
@@ -66,8 +77,19 @@ async function ask(pathname: string, params: Record<string, string>): Promise<Js
     },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     redirect: 'error',
+  }).catch((error: unknown) => {
+    // A dropped connection is the same overload. A timeout has waited enough.
+    if (tries > 1 && (error as Error).name !== 'TimeoutError') return null;
+    throw error;
   });
+  if (!response) return again(1);
   if (response.status === 404) return null;
+  // 502 and 504 are the same overload, seen from the machine in front.
+  if ([502, 503, 504].includes(response.status) && tries > 1) {
+    await response.body?.cancel();
+    const seconds = Number(response.headers.get('retry-after'));
+    return again(Math.min(seconds > 0 ? seconds : 1, 5));
+  }
   if (!response.ok) throw new Error(`musicbrainz responded ${response.status}`);
   return object(await response.json());
 }
@@ -99,23 +121,38 @@ function isTrack(recording: Json, track: Track): boolean {
 /** Inside double quotes only these two mean anything to their search. */
 const quoted = (value: string) => `"${value.replace(/["\\]/g, '\\$&')}"`;
 
+/**
+ * The recording a search turns up for this track. Of several that fit, the one
+ * on the most releases: that is the entry people have filled in, where the
+ * others tend to be bare duplicates.
+ */
+async function search(query: string, track: Track): Promise<string | null> {
+  const answer = await ask('/recording', { query, limit: '50' });
+  const releases = (recording: Json) => list(recording.releases).length;
+  const match = list(answer?.recordings)
+    .filter((recording) => isTrack(recording, track))
+    .sort((a, b) => releases(b) - releases(a))[0];
+  return match ? text(match.id) || null : null;
+}
+
 async function findRecording(track: Track): Promise<string | null> {
   // The code printed on the recording itself, when the file carries one. Still
   // checked against the title: tags get copied between versions of a song.
   const isrc = track.isrc?.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   if (isrc && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(isrc)) {
-    const answer = await ask(`/isrc/${isrc}`, { inc: 'artist-credits' });
-    const match = list(answer?.recordings).find((recording) => isTrack(recording, track));
-    if (match) return text(match.id) || null;
+    const found = await search(`isrc:${isrc}`, track);
+    if (found) return found;
   }
 
   const artist = mainName(track.artists?.[0] ?? track.artist);
-  const answer = await ask('/recording', {
-    query: `recording:${quoted(songTitle(track.title))} AND artist:${quoted(artist)}`,
-    limit: '15',
-  });
-  const match = list(answer?.recordings).find((recording) => isTrack(recording, track));
-  return match ? text(match.id) || null : null;
+  let query = `recording:${quoted(songTitle(track.title))} AND artist:${quoted(artist)}`;
+  // A hit has dozens of entries: radio edits, DJ mixes, bootlegs. Asking for
+  // this length up front keeps the right one from falling off the end.
+  if (track.duration) {
+    const ms = (seconds: number) => Math.max(0, Math.round((track.duration! + seconds) * 1000));
+    query += ` AND dur:[${ms(-DURATION_TOLERANCE)} TO ${ms(DURATION_TOLERANCE)}]`;
+  }
+  return search(query, track);
 }
 
 /** MusicBrainz's names for a role, and the field each belongs in here. */
@@ -136,7 +173,9 @@ const WORK_ROLES: Record<string, keyof Credits> = {
 function readRecording(recording: Json): MusicBrainzResult {
   const people = new Map<keyof Credits, Set<string>>();
   const credit = (field: keyof Credits | undefined, relation: Json) => {
-    const name = text(object(relation.artist).name).slice(0, 200);
+    // The name printed on this record, where they've noted it: an artist who
+    // has since changed theirs keeps the old one on the old sleeve.
+    const name = (text(relation['target-credit']) || text(object(relation.artist).name)).slice(0, 200);
     if (!field || !name) return;
     // An executive producer paid for the record; "Producer" would mislead.
     if (Array.isArray(relation.attributes) && relation.attributes.includes('executive')) return;
