@@ -431,6 +431,8 @@ private fun SyncedLyrics(trackId: String, lines: List<LyricLine>, notes: List<Ly
             if (following && active >= 0) listState.animateScrollToItem(active, -anchorPx)
             else if (following && active < 0) listState.animateScrollToItem(0)
         }
+        // While "Back to song" is up the words fade out just above it, so it never sits on them.
+        val clear by animateDpAsState(if (held?.kept == true) 36.dp else 0.dp, tween(200), label = "clear")
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -477,8 +479,9 @@ private fun SyncedLyrics(trackId: String, lines: List<LyricLine>, notes: List<Ly
                 .drawWithContent {
                     drawContent()
                     // Lines fade out at both edges instead of being cut off.
+                    val end = 1f - (clear.toPx() / size.height).coerceIn(0f, 0.5f)
                     drawRect(
-                        Brush.verticalGradient(0f to Color.Transparent, 0.07f to Color.Black, 0.86f to Color.Black, 1f to Color.Transparent),
+                        Brush.verticalGradient(0f to Color.Transparent, 0.07f to Color.Black, minOf(0.86f, end - 0.08f) to Color.Black, end to Color.Transparent),
                         blendMode = BlendMode.DstIn,
                     )
                 },
@@ -516,7 +519,6 @@ private fun SyncedLyrics(trackId: String, lines: List<LyricLine>, notes: List<Ly
                 }
             }
         }
-        // Down where the words have faded out, so it covers nothing being read.
         AnimatedVisibility(
             visible = held?.kept == true,
             enter = fadeIn(tween(200)),

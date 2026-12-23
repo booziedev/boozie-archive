@@ -25,6 +25,9 @@ import type { LyricLine, LyricNote, Track } from '../lib/types';
 /** A finger down this long is reading, not tapping a line to jump there. */
 const HOLD_MS = 400;
 
+const FADE =
+  'linear-gradient(to bottom, transparent, black 12%, black calc(88% - var(--clear) / 2), transparent calc(100% - var(--clear)))';
+
 /** The words kept still for somebody reading a note. */
 interface Held {
   trackId: string;
@@ -326,14 +329,15 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
         onPointerDown={onPointerDown}
         onClickCapture={onClickCapture}
         onWheel={() => hold(true)}
-        className="scroll-touch no-scrollbar min-h-0 flex-1 overflow-y-auto px-6 [overflow-anchor:none]"
+        className={`scroll-touch no-scrollbar min-h-0 flex-1 overflow-y-auto px-6 [overflow-anchor:none] ${
+          still?.kept
+            ? '[--clear:2rem] [@media(orientation:landscape)_and_(max-height:500px)]:[--clear:0px]'
+            : '[--clear:0px]'
+        }`}
         // Lines fade out at the top and bottom rather than being sliced off by
-        // the header and the transport.
-        style={{
-          maskImage: 'linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)',
-          WebkitMaskImage:
-            'linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)',
-        }}
+        // the header and the transport. While "Back to song" is up they fade
+        // out just above it, so it never sits on top of the words.
+        style={{ maskImage: FADE, WebkitMaskImage: FADE }}
       >
         {/* Half a panel of padding top and bottom, so the first and last lines
             can still sit in the middle rather than pinned to an edge. */}
@@ -385,14 +389,14 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
         </div>
       </div>
       {still?.kept && (
-        // Down where the words have faded out, so it covers nothing being read.
-        // The padding is part of the button: small to look at, not to hit.
+        // The padding is part of the button: small to look at, not to hit. A
+        // phone on its side has no height to spare, but it does have a side.
         <button
           type="button"
           onClick={() => setHeld(null)}
-          className="group absolute bottom-0 left-1/2 -translate-x-1/2 animate-fade-in px-3 py-2"
+          className="group absolute inset-x-0 bottom-0 mx-auto w-fit animate-fade-in px-3 py-2 [@media(orientation:landscape)_and_(max-height:500px)]:mr-3"
         >
-          <span className="block rounded-full bg-white/[0.09] px-3 py-1 text-xs font-medium text-zinc-300 backdrop-blur-md transition-colors group-hover:text-white">
+          <span className="block rounded-full bg-white/[0.09] px-3 py-1 text-xs font-medium text-zinc-300 transition-colors group-hover:text-white">
             Back to song
           </span>
         </button>
