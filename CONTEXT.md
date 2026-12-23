@@ -455,6 +455,10 @@ Notes from Genius that open under the lyric they explain, plus fuller credits in
   off), `LyricsView`'s `NoteBox`, the book in `NowPlayingScreen`'s actions row. When a box above the current
   line closes, `scrollTop` gives back its height first, so the words don't jump; the panel has
   `overflow-anchor: none` so browsers don't also try.
+- **Reading a note** (`Held`, on the site and Android alike): with notes on screen, holding (400 ms), scrolling or
+  "Show more" keeps the words and the open note still while the song plays on, until "Back to song", a tap on a
+  line, the book or a new song lets go. A finger down holds from the first moment, so a note can't close before a
+  touch has turned out to be a hold. Without notes the lyrics behave as they always did.
 - **Android**: `LyricsMode.kt` (`NoteBox`, `NotesButton`), `TrackSheet.kt`, `Prefs.linerNotes`. Replies go through
   the core's cache, so what was seen once is there offline.
 - **Testing without the real services**: point `GENIUS_API_BASE` and `MUSICBRAINZ_API_BASE` at a stub.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { MouseEvent, PointerEvent } from 'react';
 import { Loader2, MicVocal } from 'lucide-react';
 
 import { ApiError } from '../lib/api';
@@ -17,8 +18,25 @@ import type { LyricLine, LyricNote, Track } from '../lib/types';
  * a plain message instead of a failure state.
  *
  * With the book button on, notes from Genius open under the lines they are
- * about (hooks/useLinerNotes.ts).
+ * about (hooks/useLinerNotes.ts). Holding or scrolling the words then keeps
+ * them, and the open note, where they are until "Back to song" is pressed.
  */
+
+/** A finger down this long is reading, not tapping a line to jump there. */
+const HOLD_MS = 400;
+
+/** The words kept still for somebody reading a note. */
+interface Held {
+  trackId: string;
+  /** `anchorAt` of the note that was open, if there was one. */
+  noteAt: number | null;
+  /**
+   * False while a finger is merely down: that already holds everything, or the
+   * note could close in the moment before a touch turns out to be a hold. It
+   * ends with the touch. True once held or scrolled, which only the button ends.
+   */
+  kept: boolean;
+}
 
 /** Where the playhead is, polled off the audio element rather than React. */
 function usePosition(active: boolean): number {
@@ -80,10 +98,75 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
   const notes = notesOn ? allNotes : [];
   // A passage's note is up from its first line until the line after its last.
   const now = synced[index]?.at;
-  const open =
+  const current =
     now === undefined
       ? undefined
       : notes.find((note) => now >= note.startAt && (note.endAt === null || now < note.endAt));
+
+  // Only with notes on screen: without them the words simply follow the song.
+  const [held, setHeld] = useState<Held | null>(null);
+  const hasNotes = notes.length > 0;
+  const still = hasNotes && held?.trackId === track.id ? held : null;
+  const following = still === null;
+  const open = still ? notes.find((note) => note.anchorAt === still.noteAt) : current;
+
+  // Switching the book off lets go, so switching it on again starts afresh.
+  useEffect(() => {
+    if (!hasNotes) setHeld(null);
+  }, [hasNotes]);
+
+  const currentAt = current?.anchorAt ?? null;
+  const hold = (kept: boolean) => {
+    if (!hasNotes) return;
+    setHeld((was) =>
+      was?.trackId === track.id
+        ? { ...was, kept: was.kept || kept }
+        : { trackId: track.id, noteAt: currentAt, kept },
+    );
+  };
+
+  /** Ends the watch on the finger that is down, if one is. */
+  const endPress = useRef<(() => void) | null>(null);
+  useEffect(() => () => endPress.current?.(), []);
+  /** The click that follows a long press must not also jump the song. */
+  const ignoreClickUntil = useRef(0);
+
+  const onPointerDown = (event: PointerEvent) => {
+    if (!hasNotes || event.button !== 0) return;
+    endPress.current?.();
+    hold(false);
+
+    let long = false;
+    const timer = window.setTimeout(() => {
+      long = true;
+      hold(true);
+    }, HOLD_MS);
+    const end = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      endPress.current = null;
+      setHeld((was) => (was?.kept ? was : null));
+    };
+    const up = () => {
+      if (long) ignoreClickUntil.current = performance.now() + 400;
+      end();
+    };
+    // The browser takes a touch over the moment it turns into a scroll.
+    const cancel = () => {
+      hold(true);
+      end();
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    endPress.current = end;
+  };
+
+  const onClickCapture = (event: MouseEvent) => {
+    if (performance.now() >= ignoreClickUntil.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const scroller = useRef<HTMLDivElement>(null);
   const activeLine = useRef<HTMLButtonElement>(null);
@@ -142,7 +225,9 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
   // Layout effect rather than effect: the line is measured and scrolled in the
   // same frame it lights up, so seeking lands on the right line instead of
   // visibly crawling towards it.
-  useLayoutEffect(() => centre('smooth'), [index, centre]);
+  useLayoutEffect(() => {
+    if (following) centre('smooth');
+  }, [index, centre, following]);
 
   /**
    * Re-centre whenever the panel changes size.
@@ -158,21 +243,36 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
    * first render — the query is still in flight and this component returns a
    * spinner — so an effect that only ran on mount would find a null ref and
    * never look again.
+   *
+   * While the words are held, it is the note being read that goes back to the
+   * middle, and only for a new width. A phone's toolbars change the height in
+   * the middle of a scroll, which must not pull the words out from under it.
    */
+  const stillRef = useRef(false);
+  stillRef.current = !following;
   useLayoutEffect(() => {
     const box = scroller.current;
     if (!box) return;
 
     let frame = 0;
+    let width = box.clientWidth;
+    const recentre = () => {
+      if (!stillRef.current) return centre('auto');
+      const note = box.querySelector<HTMLElement>('[data-note]');
+      if (note) box.scrollTop = note.offsetTop - box.clientHeight / 2 + note.clientHeight / 2;
+    };
     const observer = new ResizeObserver(() => {
-      centre('auto');
+      const turned = box.clientWidth !== width;
+      width = box.clientWidth;
+      if (stillRef.current && !turned) return;
+      recentre();
       // And again once the browser has finished re-wrapping. Fifty balanced
       // paragraphs do not all settle in the frame the observer fires in, and
       // measuring half-way through leaves the line short of centre by however
       // much the text above it grew — which is worst on a narrow screen, where
       // every line becomes two or three.
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => centre('auto'));
+      frame = requestAnimationFrame(recentre);
     });
     observer.observe(box);
 
@@ -220,57 +320,83 @@ export function LyricsView({ track, active }: { track: Track; active: boolean })
   }
 
   return (
-    <div
-      ref={scroller}
-      className="scroll-touch no-scrollbar min-h-0 flex-1 overflow-y-auto px-6 [overflow-anchor:none]"
-      // Lines fade out at the top and bottom rather than being sliced off by
-      // the header and the transport.
-      style={{
-        maskImage: 'linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)',
-        WebkitMaskImage:
-          'linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)',
-      }}
-    >
-      {/* Half a panel of padding top and bottom, so the first and last lines
-          can still sit in the middle rather than pinned to an edge. */}
-      <div className="mx-auto max-w-xl space-y-4 py-[40vh] text-center">
-        {synced.map((line: LyricLine, i: number) => {
-          // Two voices can share a timestamp; a note belongs under the last of them.
-          const last = synced[i + 1]?.at !== line.at;
-          const note = last ? notes.find((entry) => entry.anchorAt === line.at) : undefined;
-          return (
-            <div key={`${line.at}-${i}`}>
-              {/* Each line is a button: clicking it jumps the song there, as in the app. */}
-              <button
-                type="button"
-                ref={i === index ? activeLine : undefined}
-                aria-current={i === index ? 'true' : undefined}
-                onClick={() => seek(line.at)}
-                className={`block w-full cursor-pointer rounded-xl px-2 py-0.5 text-balance text-xl font-semibold leading-snug transition-all duration-500 ease-vault sm:text-2xl ${
-                  i === index
-                    ? 'scale-[1.02] text-white'
-                    : i < index
-                      ? 'text-zinc-600 hover:text-zinc-300'
-                      : 'text-zinc-500 hover:text-zinc-300'
-                }`}
-              >
-                {line.text}
-                {note && (
-                  <sup
-                    className={`ml-1 text-xs leading-[0] ${i === index ? 'text-accent-300' : 'text-accent-400'}`}
-                  >
-                    {note.n}
-                  </sup>
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scroller}
+        onPointerDown={onPointerDown}
+        onClickCapture={onClickCapture}
+        onWheel={() => hold(true)}
+        className="scroll-touch no-scrollbar min-h-0 flex-1 overflow-y-auto px-6 [overflow-anchor:none]"
+        // Lines fade out at the top and bottom rather than being sliced off by
+        // the header and the transport.
+        style={{
+          maskImage: 'linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)',
+          WebkitMaskImage:
+            'linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)',
+        }}
+      >
+        {/* Half a panel of padding top and bottom, so the first and last lines
+            can still sit in the middle rather than pinned to an edge. */}
+        <div className="mx-auto max-w-xl space-y-4 py-[40vh] text-center">
+          {synced.map((line: LyricLine, i: number) => {
+            // Two voices can share a timestamp; a note belongs under the last of them.
+            const last = synced[i + 1]?.at !== line.at;
+            const note = last ? notes.find((entry) => entry.anchorAt === line.at) : undefined;
+            return (
+              <div key={`${line.at}-${i}`}>
+                {/* Each line is a button: clicking it jumps the song there, as in the app. */}
+                <button
+                  type="button"
+                  ref={i === index ? activeLine : undefined}
+                  aria-current={i === index ? 'true' : undefined}
+                  onClick={() => {
+                    setHeld(null);
+                    seek(line.at);
+                  }}
+                  className={`block w-full cursor-pointer [-webkit-touch-callout:none] rounded-xl px-2 py-0.5 select-none text-balance text-xl font-semibold leading-snug transition-all duration-500 ease-vault sm:text-2xl ${
+                    i === index
+                      ? 'scale-[1.02] text-white'
+                      : i < index
+                        ? 'text-zinc-600 hover:text-zinc-300'
+                        : 'text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  {line.text}
+                  {note && (
+                    <sup
+                      className={`ml-1 text-xs leading-[0] ${i === index ? 'text-accent-300' : 'text-accent-400'}`}
+                    >
+                      {note.n}
+                    </sup>
+                  )}
+                </button>
+                {note && note === open && (
+                  <NoteBox
+                    key={note.anchorAt}
+                    note={note}
+                    onExpand={() => hold(true)}
+                    onClosed={onNoteClosed}
+                  />
                 )}
-              </button>
-              {note && note === open && (
-                <NoteBox key={note.anchorAt} note={note} onClosed={onNoteClosed} />
-              )}
-            </div>
-          );
-        })}
-        <Attribution source={lyrics.source} />
+              </div>
+            );
+          })}
+          <Attribution source={lyrics.source} />
+        </div>
       </div>
+      {still?.kept && (
+        // Down where the words have faded out, so it covers nothing being read.
+        // The padding is part of the button: small to look at, not to hit.
+        <button
+          type="button"
+          onClick={() => setHeld(null)}
+          className="group absolute bottom-0 left-1/2 -translate-x-1/2 animate-fade-in px-3 py-2"
+        >
+          <span className="block rounded-full bg-white/[0.09] px-3 py-1 text-xs font-medium text-zinc-300 backdrop-blur-md transition-colors group-hover:text-white">
+            Back to song
+          </span>
+        </button>
+      )}
     </div>
   );
 }
@@ -285,9 +411,12 @@ const FOLDED = 'line-clamp-3';
  */
 function NoteBox({
   note,
+  onExpand,
   onClosed,
 }: {
   note: LyricNote;
+  /** Unfolding a note is reading it, so it shouldn't close halfway through. */
+  onExpand: () => void;
   onClosed: (anchorAt: number, height: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -318,7 +447,7 @@ function NoteBox({
 
   return (
     // Padding, not margin, for the gap above: the height read has to include it.
-    <div ref={box} className="mx-auto w-full max-w-[480px] pt-3 text-left">
+    <div ref={box} data-note className="mx-auto w-full max-w-[480px] pt-3 text-left">
       <div className="animate-fade-in rounded-2xl bg-white/[0.09] px-4 py-3.5">
         <p
           ref={body}
@@ -329,7 +458,10 @@ function NoteBox({
         {long && (
           <button
             type="button"
-            onClick={() => setExpanded((value) => !value)}
+            onClick={() => {
+              if (!expanded) onExpand();
+              setExpanded(!expanded);
+            }}
             aria-expanded={expanded}
             className="mt-1 py-1 text-sm font-medium text-white"
           >
