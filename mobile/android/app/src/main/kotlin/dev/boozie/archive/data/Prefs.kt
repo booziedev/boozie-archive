@@ -37,6 +37,10 @@ object Prefs {
     private val _vizMode = MutableStateFlow("scope")
     val vizMode: StateFlow<String> = _vizMode.asStateFlow()
 
+    private val _linerNotes = MutableStateFlow(false)
+    /** Whether notes open under the lyrics (the book button). Off until asked for. */
+    val linerNotes: StateFlow<Boolean> = _linerNotes.asStateFlow()
+
     fun init(context: Context) {
         sp = context.getSharedPreferences("boozie", Context.MODE_PRIVATE)
         _accent.value = sp.getInt("accent", DEFAULT_ACCENT)
@@ -45,6 +49,7 @@ object Prefs {
         _replayGain.value = sp.getString("replayGain", "off") ?: "off"
         _bitPerfect.value = sp.getBoolean("bitPerfect", false)
         _preferDownloads.value = sp.getBoolean("preferDownloads", true)
+        _linerNotes.value = sp.getBoolean("linerNotes", false)
     }
 
     fun setAccent(argb: Int) { _accent.value = argb; sp.edit().putInt("accent", argb).apply() }
@@ -53,6 +58,8 @@ object Prefs {
     fun setReplayGain(mode: String) { _replayGain.value = mode; sp.edit().putString("replayGain", mode).apply() }
     fun setBitPerfect(on: Boolean) { _bitPerfect.value = on; sp.edit().putBoolean("bitPerfect", on).apply() }
     fun setPreferDownloads(on: Boolean) { _preferDownloads.value = on; sp.edit().putBoolean("preferDownloads", on).apply() }
+
+    fun setLinerNotes(on: Boolean) { _linerNotes.value = on; sp.edit().putBoolean("linerNotes", on).apply() }
 
     var lastServer: String
         get() = sp.getString("lastServer", null) ?: DEFAULT_SERVER

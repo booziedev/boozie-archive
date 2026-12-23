@@ -66,6 +66,22 @@ data class Credits(
     val label: List<String>? = null,
     val catalogNumber: List<String>? = null,
 ) {
+    /** These credits, with the fields they leave empty taken from [other]. */
+    fun orElse(other: Credits): Credits {
+        fun pick(own: List<String>?, theirs: List<String>?) = own?.takeIf { it.isNotEmpty() } ?: theirs
+        return Credits(
+            composer = pick(composer, other.composer),
+            conductor = pick(conductor, other.conductor),
+            lyricist = pick(lyricist, other.lyricist),
+            writer = pick(writer, other.writer),
+            remixer = pick(remixer, other.remixer),
+            engineer = pick(engineer, other.engineer),
+            producer = pick(producer, other.producer),
+            label = pick(label, other.label),
+            catalogNumber = pick(catalogNumber, other.catalogNumber),
+        )
+    }
+
     fun rows(): List<Pair<String, String>> = listOfNotNull(
         composer?.let { "Composer" to it.joinToString(", ") },
         lyricist?.let { "Lyricist" to it.joinToString(", ") },
@@ -96,6 +112,70 @@ data class Lyrics(
     val text: String = "",
     val instrumental: Boolean = false,
 )
+
+/** A note from Genius, pinned to the timed lyrics it explains. */
+@Serializable
+data class LyricNote(
+    /** The small number shown beside the lyric. */
+    val n: Int = 0,
+    /** `at` of the first line it covers, and of the line it opens under. */
+    val startAt: Double = 0.0,
+    val anchorAt: Double = 0.0,
+    /** `at` of the first line after it; null at the end of the song. */
+    val endAt: Double? = null,
+    val text: String = "",
+    val url: String = "",
+)
+
+/** Another song this one is tied to: "samples", "coveredBy"… */
+@Serializable
+data class SongRelation(val kind: String = "", val title: String = "", val artist: String = "")
+
+@Serializable
+data class LinerNotes(
+    val notes: List<LyricNote> = emptyList(),
+    /** Only the fields the file's own tags leave empty. */
+    val credits: Credits = Credits(),
+    val relations: List<SongRelation> = emptyList(),
+    /** Where credits and relations came from: "tags", "musicbrainz", "genius". */
+    val sources: List<String> = emptyList(),
+) {
+    /** Samples, covers and remixes as label/value rows, in the order a sleeve would print them. */
+    fun relationRows(): List<Pair<String, String>> = RELATION_LABELS.mapNotNull { (kind, label) ->
+        relations.filter { it.kind == kind && it.title.isNotBlank() }
+            .joinToString("\n") {
+                when {
+                    it.artist.isBlank() -> it.title
+                    // A cover nearly always shares the song's title, so only the artist is worth saying.
+                    kind == "coveredBy" -> it.artist
+                    else -> "${it.title}, ${it.artist}"
+                }
+            }
+            .takeIf { it.isNotBlank() }?.let { label to it }
+    }
+
+    /** "File tags, Genius" */
+    fun sourceNames(): String = sources.mapNotNull {
+        when (it) {
+            "tags" -> "File tags"
+            "musicbrainz" -> "MusicBrainz"
+            "genius" -> "Genius"
+            else -> null
+        }
+    }.joinToString(", ")
+
+    private companion object {
+        val RELATION_LABELS = listOf(
+            "samples" to "Samples",
+            "interpolates" to "Interpolates",
+            "sampledIn" to "Sampled in",
+            "coverOf" to "Cover of",
+            "coveredBy" to "Covered by",
+            "remixOf" to "Remix of",
+            "remixedBy" to "Remixed by",
+        )
+    }
+}
 
 @Serializable
 data class Album(

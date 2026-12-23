@@ -67,6 +67,9 @@ object Api {
 
     suspend fun lyrics(trackId: String): Lyrics = Core.get("/api/lyrics/${Core.enc(trackId)}")
 
+    /** Kept like the other library reads, so notes and credits seen once are there offline. */
+    suspend fun linerNotes(trackId: String): LinerNotes = Core.get("/api/liner-notes/${Core.enc(trackId)}")
+
     // ---------------------------------------------------------------- history
     suspend fun recentPlays(limit: Int = 20): List<PlayRecord> =
         Core.get<PlaysResponse>("/api/history/recent?limit=$limit").plays
