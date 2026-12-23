@@ -117,8 +117,6 @@ curl -s http://127.0.0.1:1981/api/health  # smoke test
 
 ## 8. Known gotchas
 
-- `backend/src/lib/lyrics.ts` has literal NUL bytes in a template string, so git shows it as binary.
-  Use `\u0000` if you edit that line.
 - The Postgres URL is in `backend/.env`; if the server exits at boot, it's almost always the DB: run
   `npm run doctor`.
 - "My change isn't showing": check the boot log's served bundle versus the browser's, then the service

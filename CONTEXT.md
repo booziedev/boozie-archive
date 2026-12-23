@@ -90,7 +90,8 @@ Root `package.json` only orchestrates: `npm run setup | build | typecheck | doct
                                           ▼                               ▼
                                PostgreSQL (accounts, social,       backend/data (index JSON,
                                history, playlists, presence…)      covers, uploads, quarantine)
-                          Outbound (server-side only): LRCLIB (lyrics), Last.fm (scrobbles),
+                          Outbound (server-side only): LRCLIB (lyrics), Genius + MusicBrainz
+                          (liner notes), Last.fm (scrobbles),
                           Deezer (catalogue + art proxy), radio-browser + station URLs, Giphy/Tenor/emoji.gg
 ```
 
@@ -121,7 +122,9 @@ Main design decisions, all documented in code comments:
 | `scanner.ts` | Walks `MUSIC_ROOT` (skips `@eadir`, `.git`, trash…), parses with `music-metadata` (concurrency `SCAN_CONCURRENCY`), incremental reuse by path+size+mtime, aggregates artists/albums | **Bump `INDEX_VERSION`** whenever `buildTrack` keeps a new field (currently 5, uncommitted, see §11) |
 | `covers.ts` | Embedded/sidecar cover → disk cache keyed by id+size; `sharp` optional (resizes if present, raw bytes otherwise) | Sizes snap to `COVER_SIZES` |
 | (track art) | `scanner.ts › assignTrackCovers`: each track's `coverId` = its own id when it has embedded art, else a shared `cv_<hash>` for `cover.jpg`/`cover.jpeg` in the file's own folder (or the album id if that is the album's cover file), else the album id. Album and artist covers are unchanged (folder image preferred over embedded) | Runs every scan, no `INDEX_VERSION` bump needed |
-| `lyrics.ts` | `.lrc` sidecar → tags → LRCLIB fallback; may **write `.lrc` into MUSIC_ROOT** (`LYRICS_SAVE_SIDECAR`), never overwrites | The only writer into the music folder |
+| `lyrics.ts` | `resolveLyrics`: `.lrc` sidecar → tags → LRCLIB fallback, shared by the lyrics and liner-notes routes; may **write `.lrc` into MUSIC_ROOT** (`LYRICS_SAVE_SIDECAR`), never overwrites | The only writer into the music folder |
+| `linerNotes.ts` | Credits the tags leave empty, samples/covers/remixes, and notes under lyrics. Merges `genius.ts` (needs `GENIUS_ACCESS_TOKEN`) and `musicbrainz.ts` (keyless; one queue, one request a second), keeps answers in `liner_notes` | Tags win per field; never written to files or the index. Misses are kept 7 days; a failed source is never stored as a miss. See §16 |
+| `noteMatch.ts` | Pure functions: is this the same song, and which timed lines is this Genius snippet about | Runs on every request, so a replaced `.lrc` can't strand a note |
 | `archive.ts` | Album/playlist ZIP download via `yazl`: stored (no deflate), Zip64, filesystem-safe names | |
 | `auth.ts` | Users, sessions, invites (Discord-style: expiry, max uses, disable), register/login/password, first-admin bootstrap | Races handled by transaction + row lock |
 | `passwords.ts` | scrypt (N=16384, r=8, p=1), `scrypt$N$r$p$salt$hash`, constant-time verify; session tokens (32 random bytes, stored SHA-256); invite codes | No native modules on purpose |
@@ -153,6 +156,7 @@ Responses are JSON. Errors are `{ error, code? }`, with machine codes such as `u
 | Library (`api.ts`) | `GET stats, scan/status, artists[/:id[/tracks]], albums[/:id], tracks[/:id], search, genres, keys, bpm-range, years, recent, library` · `POST rescan` (Bearer `ADMIN_TOKEN`; **disabled live**, token empty) |
 | Media | `GET stream/:id` (range) · `download/:id` · `download/album/:id` · `download/playlist/:id` · `cover/:id?size=` · `lyrics/:id` · `booklet/:albumId/:index` |
 | Account | `POST auth/password` · `GET/PATCH profile/me` · `POST/DELETE profile/me/avatar` · `GET avatar/:file` · `GET profile/:username` · `GET users/search` |
+| Liner notes | `GET liner-notes/:trackId` (account only, rate-limited per member) |
 | Social | `friends` (+ `requests`, `accept`, `block`) · `dm/threads[/:id/messages|read]` · `DELETE dm/messages/:id` · `GET social/badges` · `stickers/{providers,gifs,emojis}` |
 | Presence | `PUT presence` (heartbeat) · `GET presence/live` · `GET/PATCH presence/privacy` · `parties/current`, `parties/listen-along`, `parties/:id[/join|leave]` |
 | History | `POST history` · `GET history/{recent,counts,top,recap}` · `DELETE history` |
@@ -210,8 +214,10 @@ duration, format/codec/bitrate/sample rate/bit depth, size, mtime, `lossless`, B
 | 016 | `scrobble_accounts`, `external_plays`, external now-playing columns |
 | 017 | `profile_featured`, `profile_showcase` |
 | 018 | `favourites` |
+| 020–023 | playlist imports, `user_layouts`, `user_devices`, the status's device |
+| 024 | `liner_notes`: what Genius and MusicBrainz said about a track; nothing about people |
 
-Each migration runs once, inside a transaction. **A shipped migration is never edited.** Add `020_…`.
+Each migration runs once, inside a transaction. **A shipped migration is never edited.** Add the next free number.
 DDL is written idempotently (`IF NOT EXISTS`, drop and re-add constraints).
 
 ---
@@ -307,6 +313,8 @@ live values that matter:
 | `GIPHY_API_KEY` / `TENOR_API_KEY` | empty | GIF tabs hidden; emoji.gg on |
 | `ADMIN_TOKEN` | empty | `POST /api/rescan` disabled |
 | `LYRICS_ONLINE_ENABLED` / `LYRICS_SAVE_SIDECAR` | default `true` | |
+| `GENIUS_ACCESS_TOKEN` | empty until the owner adds it | Lyric notes, samples and covers. Empty = the book button never appears |
+| `MUSICBRAINZ_ENABLED` / `LINER_NOTES_TTL_DAYS` | default `true` / `30` | Online credits; days an answer is kept (0 = memory only) |
 
 Frontend build vars: `VITE_API_BASE_URL` (empty), `VITE_SITE_NAME`, `VITE_SITE_TAGLINE`.
 
@@ -352,9 +360,6 @@ npm run dev:frontend              # Vite :5173, proxies /api → :1981
   `Track.artists` in both `types.ts` files; the scanner uses every artist tag value; `INDEX_VERSION`
   goes 4 → 5 (forces a re-parse); `lyrics.ts` queries LRCLIB with the main artist only. It needs a
   build, a full rescan, and a check that the UI shows multiple artists.
-- `backend/src/lib/lyrics.ts` contains **literal NUL bytes** inside the `cacheKey` template string, so git
-  treats the file as binary (`Bin` in diffs). Replacing them with `\u0000` escapes behaves identically
-  and makes diffs readable again.
 - `FEATURES.md` (the owner's request queue) currently asks to **replace the admin "Listening Now"** with a
   per-user **listening history** (track and time), possibly as a full admin panel overhaul. It's
   brainstorm-first.
@@ -429,3 +434,23 @@ arrives. Check-ins (15 s, and on every local change) remain the fallback.
   actions route there. `Playback.localState` is always the phone's own.
 - Windows app: marks its pages with `window.__BOOZIE_DESKTOP__` (so it names itself) and allows autoplay,
   so a command can start music there before anyone has clicked in the window.
+
+## 16. Liner notes
+
+Notes from Genius that open under the lyric they explain, plus fuller credits in the track details.
+
+- **Matching** (`noteMatch.ts`): Genius gives a note and the snippet it was written on, never the lyrics. The
+  snippet is slid over the song's timed words and accepted at 80% shared, in order. Up to four lines, the note
+  opens with the first and sits under the last; a longer passage gets it under its first line. A repeated chorus
+  repeats its note and number. Anything ambiguous is dropped: no note is better than one under the wrong line.
+  Only notes Genius's editors accepted, or the artist verified, are used.
+- **Slow sources**: a reply waits at most 2.5 s, then goes out with what there is and `pending: true`; the lookup
+  carries on and clients ask again. MusicBrainz often says "busy" (503), so it is retried, within its queue.
+- **No timed lyrics, no notes.** The book button is hidden then, for radio, and for songs without notes.
+- **Site** (and so Windows): `hooks/useLinerNotes.ts`, `lib/lyricSettings.ts` (on/off, per device, default
+  off), `LyricsView`'s `NoteBox`, the book in `NowPlayingScreen`'s actions row. When a box above the current
+  line closes, `scrollTop` gives back its height first, so the words don't jump; the panel has
+  `overflow-anchor: none` so browsers don't also try.
+- **Android**: `LyricsMode.kt` (`NoteBox`, `NotesButton`), `TrackSheet.kt`, `Prefs.linerNotes`. Replies go through
+  the core's cache, so what was seen once is there offline.
+- **Testing without the real services**: point `GENIUS_API_BASE` and `MUSICBRAINZ_API_BASE` at a stub.

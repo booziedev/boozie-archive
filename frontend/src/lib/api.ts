@@ -23,6 +23,7 @@ import type {
   LiveListener,
   TimedOutUser,
   HistoryRange,
+  LinerNotes,
   Lyrics,
   Message,
   NowPlaying,
@@ -721,6 +722,7 @@ export const api = {
   keys: () => request<{ key: string; count: number }[]>('/api/keys'),
   bpmRange: () => request<{ min: number; max: number } | null>('/api/bpm-range'),
   lyrics: (trackId: string) => request<Lyrics>(`/api/lyrics/${encodeURIComponent(trackId)}`),
+  linerNotes: (trackId: string) => request<LinerNotes>(`/api/liner-notes/${encodeURIComponent(trackId)}`),
   years: () => request<{ year: number; count: number }[]>('/api/years'),
   recent: (limit = 18) => request<Album[]>(`/api/recent${qs({ limit })}`),
 };

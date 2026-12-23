@@ -133,6 +133,22 @@ GIF and emoji **searches are proxied through the Pi**. The API keys stay on the
 server, and Giphy/Tenor/emoji.gg never see a member's IP or what they searched
 for. Remote images are requested with `referrerPolicy="no-referrer"`.
 
+## How liner notes are fetched
+
+Notes and credits come from Genius and MusicBrainz, and only this server ever
+talks to them:
+
+- two fixed hosts from the config, with timeouts, and redirects refused — the
+  Genius token can't be carried anywhere else, and never reaches a browser;
+- neither provider sees a member's IP or who is asking, only a song's title,
+  artist and ISRC;
+- what comes back is written by strangers, so notes are length- and
+  count-capped and rendered as plain text, never HTML, and the only links
+  passed on are to `https://genius.com/`;
+- the route needs an account, even with public browsing on, and is rate-limited
+  per member. MusicBrainz is asked at most once a second for the whole server;
+- the `liner_notes` table is about songs. It doesn't record who opened one.
+
 ## How member uploads are handled
 
 Members can suggest audio for the collection. Nothing they send reaches the

@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AudioWaveform, ChevronDown, Disc3, ListMusic, Maximize2, MicVocal, Minimize2 } from 'lucide-react';
+import { AudioWaveform, BookOpen, ChevronDown, Disc3, ListMusic, Maximize2, MicVocal, Minimize2 } from 'lucide-react';
 
 import { LyricsView } from './LyricsView';
 import { Visualizer } from './Visualizer';
 import { DevicesButton } from './Devices';
+import { useLyricNotes } from '../hooks/useLinerNotes';
+import { useLyrics } from '../hooks/useLibrary';
 import { useDevices } from '../context/DevicesContext';
 import { usePlayer } from '../context/PlayerContext';
 import { ensureTap, useVizMode, visualizerSupported, vizLabel } from '../lib/visualizer';
 import { mediaUrl } from '../lib/api';
 import { qualityLabel } from '../lib/format';
+import { setNotesOn, useNotesOn } from '../lib/lyricSettings';
 import { usePalette } from '../lib/palette';
 import type { Track } from '../lib/types';
 
@@ -160,6 +163,12 @@ export function NowPlayingScreen({
 
   const lyrics = view === 'lyrics';
   const viz = view === 'viz';
+  // The book only appears for a song that has notes: a button that does
+  // nothing on most of the library would teach people to ignore it.
+  const readingLyrics = open && lyrics && !live;
+  const notesOn = useNotesOn();
+  const hasNotes =
+    useLyricNotes(track, useLyrics(track.id, readingLyrics).data, readingLyrics).length > 0 && lyrics;
   const vizMode = useVizMode();
   const { getDecks } = usePlayer();
   const { controlling } = useDevices();
@@ -362,8 +371,8 @@ export function NowPlayingScreen({
           <div className="mx-auto max-w-xl">{progress}</div>
           <div className="flex items-center justify-center">{transport}</div>
           {/*
-            Only listen-along lives here now, but the row keeps the height it
-            had when the sleep timer and the heart were in it.
+            Listen-along lives here, and on the lyrics screen the liner notes'
+            book. The row keeps its height when it has neither.
 
             Collapsing it instead moved everything: the artwork wrapper above is
             `flex-1 items-center`, so the freed row and its `space-y` step were
@@ -373,7 +382,27 @@ export function NowPlayingScreen({
             controls slid down by all of it. Reserving the height keeps every
             other element exactly where it was; the strip is just empty now.
           */}
-          <div className="flex min-h-10 items-center justify-center gap-2">{actions}</div>
+          <div
+            className={`min-h-10 items-center gap-2 ${
+              // Equal sides keep the book on the centre line with the listeners'
+              // pictures beside it, however many of them there are.
+              hasNotes ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'flex justify-center'
+            }`}
+          >
+            {hasNotes && (
+              <button
+                type="button"
+                onClick={() => setNotesOn(!notesOn)}
+                aria-pressed={notesOn}
+                aria-label="Liner notes"
+                title="Liner notes"
+                className={`icon-btn col-start-2 ${notesOn ? 'text-accent-400' : ''}`}
+              >
+                <BookOpen size={20} />
+              </button>
+            )}
+            <div className="flex items-center gap-2">{actions}</div>
+          </div>
         </div>
       </div>
     </div>

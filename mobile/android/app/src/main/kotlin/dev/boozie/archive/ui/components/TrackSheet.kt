@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -54,8 +55,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.boozie.archive.data.Api
+import dev.boozie.archive.data.Credits
 import dev.boozie.archive.data.Downloads
 import dev.boozie.archive.data.Hearts
+import dev.boozie.archive.data.LinerNotes
 import dev.boozie.archive.data.Track
 import dev.boozie.archive.data.friendly
 import dev.boozie.archive.playback.Playback
@@ -231,10 +234,17 @@ private fun AddToPlaylist(tracks: List<Track>, onDismiss: () -> Unit) {
     }
 }
 
-/** Everything the tags say — the site's TrackDetails panel. */
+/**
+ * Everything the tags say — the site's TrackDetails panel. Credits the tags
+ * leave empty, and songs this one samples or covers, come from the archive's
+ * liner notes: the tags are drawn at once and those rows follow.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackDetails(track: Track, onDismiss: () -> Unit) {
+    val online by produceState<LinerNotes?>(null, track.id) {
+        Api.linerNotesFlow(track.id).collect { value = it }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Ink.c850) {
         Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,6 +253,14 @@ private fun TrackDetails(track: Track, onDismiss: () -> Unit) {
             }
             Text(track.artist, color = Zinc.c400, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(14.dp))
+            val credits = buildList {
+                addAll((track.credits ?: Credits()).orElse(online?.credits ?: Credits()).rows())
+                online?.let { addAll(it.relationRows()) }
+                val sources = online?.sourceNames().orEmpty()
+                if (isNotEmpty() && sources.isNotEmpty()) add("Credits from" to sources)
+            }
+            credits.forEach { (k, v) -> DetailRow(k, v) }
+            if (credits.isNotEmpty()) Spacer(Modifier.height(12.dp))
             val rows = buildList {
                 add("Album" to track.album)
                 add("Album artist" to track.albumArtist)
@@ -264,16 +282,18 @@ private fun TrackDetails(track: Track, onDismiss: () -> Unit) {
                 track.work?.let { add("Work" to it) }
                 track.movement?.let { add("Movement" to it) }
                 track.replayGain?.trackGainDb?.let { add("ReplayGain" to "%+.2f dB".format(it)) }
-                track.credits?.rows()?.let { addAll(it) }
                 add("Path" to track.path)
             }.filter { it.second.isNotBlank() }
-            rows.forEach { (k, v) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text(k, color = Zinc.c500, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(110.dp))
-                    Text(v, color = Zinc.c200, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                }
-            }
+            rows.forEach { (k, v) -> DetailRow(k, v) }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, color = Zinc.c500, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(110.dp))
+        Text(value, color = Zinc.c200, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
     }
 }

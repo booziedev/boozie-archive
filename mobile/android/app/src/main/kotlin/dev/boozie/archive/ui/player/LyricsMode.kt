@@ -38,9 +38,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -56,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,15 +83,24 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.boozie.archive.data.Api
 import dev.boozie.archive.data.LyricLine
+import dev.boozie.archive.data.LyricNote
 import dev.boozie.archive.data.Lyrics
+import dev.boozie.archive.data.Prefs
 import dev.boozie.archive.data.Track
 import dev.boozie.archive.playback.Playback
 import dev.boozie.archive.ui.components.Cover
@@ -120,6 +132,9 @@ private val LineStyle = TextStyle(fontSize = 31.sp, lineHeight = 38.sp, fontWeig
  * The archive's synced lyrics are timed by line (LRC), not by word, so the
  * current line fills from left to right over the time it is sung — from its
  * timestamp to the next one's, capped so a long gap doesn't make it crawl.
+ *
+ * The book button opens notes from Genius under the lines they are about. It
+ * is only there when the song has any.
  */
 @Composable
 fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModifier: Modifier = Modifier) {
@@ -147,6 +162,20 @@ fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModi
             runCatching { Api.lyrics(track.id) }.onSuccess { fresh -> if (fresh != value) value = fresh }
         }
     }
+
+    /*
+     * Notes are pinned to exact lines, so they wait for the synced lyrics and
+     * are asked for again if those change. Without them, or without a signal,
+     * the screen is simply the one it always was.
+     */
+    val synced = lyrics?.synced.orEmpty()
+    val notes by produceState<List<LyricNote>>(emptyList(), track.id, synced) {
+        value = emptyList()
+        if (synced.isNotEmpty() && !track.isRadio) {
+            Api.linerNotesFlow(track.id).collect { value = it.notes }
+        }
+    }
+    val notesOn by Prefs.linerNotes.collectAsState()
 
     Column(
         Modifier
@@ -196,7 +225,7 @@ fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModi
                     modifier = Modifier.size(28.dp).align(Alignment.Center),
                 )
                 l.instrumental -> CenterNote("Instrumental")
-                l.synced.isNotEmpty() -> SyncedLyrics(l.synced, s.positionMs, s.isPlaying)
+                l.synced.isNotEmpty() -> SyncedLyrics(l.synced, if (notesOn) notes else emptyList(), s.positionMs, s.isPlaying)
                 l.text.isNotBlank() -> PlainLyrics(l.text)
                 else -> CenterNote("No lyrics for this one.")
             }
@@ -234,16 +263,38 @@ fun LyricsMode(track: Track, onExit: () -> Unit, onQueue: () -> Unit, headerModi
                         Icon(Icons.Rounded.FastForward, "Next", tint = Color.White, modifier = Modifier.size(44.dp))
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                // Placed by hand rather than spaced out, so the two outer buttons
+                // stay where they are whether or not the book is between them.
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     // The lit lyrics button turns lyrics off, back to the artwork.
                     Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.85f)).clickable(onClick = onExit),
+                        Modifier.align(Alignment.TopStart).size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.85f)).clickable(onClick = onExit),
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.Lyrics, "Hide lyrics", tint = Color.Black.copy(alpha = 0.75f), modifier = Modifier.size(24.dp)) }
-                    IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.85f)) }
+                    if (notes.isNotEmpty()) NotesButton(notesOn, Modifier.align(Alignment.TopCenter))
+                    IconButton(onClick = onQueue, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = Color.White.copy(alpha = 0.85f)) }
                 }
             }
         }
+    }
+}
+
+/** The liner notes' book: lit like the lyrics button when on, a plain icon like the queue's when off. */
+@Composable
+private fun NotesButton(on: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (on) Color.White.copy(alpha = 0.85f) else Color.Transparent)
+            .toggleable(value = on, role = Role.Switch) { Prefs.setLinerNotes(it) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Rounded.MenuBook, "Liner notes",
+            tint = if (on) Color.Black.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 
@@ -312,11 +363,17 @@ private fun rememberSmoothPositionMs(positionMs: Long, playing: Boolean): Long {
 }
 
 @Composable
-private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, playing: Boolean) {
+private fun SyncedLyrics(lines: List<LyricLine>, notes: List<LyricNote>, positionMs: Long, playing: Boolean) {
     val listState = rememberLazyListState()
     val smoothMs = rememberSmoothPositionMs(positionMs, playing)
     val seconds = smoothMs / 1000.0
     val active = lines.indexOfLast { it.at <= seconds + 0.15 }
+    // A passage's note is up from its first line until the line after its last.
+    val now = lines.getOrNull(active)?.at
+    val open = if (now == null) null else notes.firstOrNull { now >= it.startAt && (it.endAt == null || now < it.endAt) }
+    // Two voices can share a timestamp; a note belongs under the last of them.
+    val noteAt = remember(lines, notes) { notes.associateBy { n -> lines.indexOfLast { it.at == n.anchorAt } } }
+    val openIndex = if (open == null) -1 else lines.indexOfLast { it.at == open.anchorAt }
     var holdUntil by remember { mutableLongStateOf(0L) }
     val density = LocalDensity.current
 
@@ -330,6 +387,22 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, playing: Bool
         }
     }
     val following = System.currentTimeMillis() >= holdUntil
+
+    /*
+     * When a note above the current line closes, everything under it would
+     * jump up by the box's height before the follow scroll sets off. Pinning
+     * the current line to where it already is, for the very layout in which
+     * the box disappears, keeps the words still; the scroll then starts there.
+     */
+    val shownNote = remember { intArrayOf(-1) }
+    SideEffect {
+        val closed = shownNote[0]
+        shownNote[0] = openIndex
+        if (closed in 0 until active && closed != openIndex && following && !listState.isScrollInProgress) {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
+                ?.let { listState.requestScrollToItem(active, -it.offset) }
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The current line sits about a quarter of the way down, as in Apple Music.
@@ -366,21 +439,25 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, playing: Bool
                         ((seconds - line.at) / span).toFloat().coerceIn(0f, 1f)
                     }
                 }
-                LyricLineView(
-                    line = line,
-                    isActive = i == active,
-                    distance = if (active < 0) i + 1 else abs(i - active),
-                    fill = fill,
-                    blurred = following,
-                    onClick = { Playback.seekTo((line.at * 1000).toLong()) },
-                )
+                Column {
+                    LyricLineView(
+                        line = line,
+                        number = noteAt[i]?.n,
+                        isActive = i == active,
+                        distance = if (active < 0) i + 1 else abs(i - active),
+                        fill = fill,
+                        blurred = following,
+                        onClick = { Playback.seekTo((line.at * 1000).toLong()) },
+                    )
+                    if (open != null && i == openIndex) NoteBox(open)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun LyricLineView(line: LyricLine, isActive: Boolean, distance: Int, fill: Float, blurred: Boolean, onClick: () -> Unit) {
+private fun LyricLineView(line: LyricLine, number: Int?, isActive: Boolean, distance: Int, fill: Float, blurred: Boolean, onClick: () -> Unit) {
     val text = line.text.trim()
     val alpha by animateFloatAsState(
         when {
@@ -405,21 +482,72 @@ private fun LyricLineView(line: LyricLine, isActive: Boolean, distance: Int, fil
         if (text.isEmpty()) {
             InterludeDots(isActive)
         } else if (isActive) {
-            FillingLine(text, fill)
+            FillingLine(text, number, fill)
         } else {
-            Text(text, style = LineStyle, color = Color.White.copy(alpha = alpha))
+            Text(numbered(text, number, alpha), style = LineStyle, color = Color.White.copy(alpha = alpha))
         }
+    }
+}
+
+/** A lyric with its note's small raised number after it, when it has one. */
+private fun numbered(text: String, number: Int?, alpha: Float): AnnotatedString = buildAnnotatedString {
+    append(text)
+    if (number != null) {
+        // A no-break space, so the number never wraps onto a line by itself.
+        withStyle(SpanStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, baselineShift = BaselineShift(1.1f), color = Color.White.copy(alpha = alpha), letterSpacing = 0.sp)) {
+            append("\u00A0$number")
+        }
+    }
+}
+
+/** A note from Genius, open under the lyric it explains. Folded after three lines. */
+@Composable
+private fun NoteBox(note: LyricNote) {
+    val uri = LocalUriHandler.current
+    var expanded by remember(note) { mutableStateOf(false) }
+    var long by remember(note) { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 13.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.1f))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Text(
+            note.text,
+            color = Color.White.copy(alpha = 0.9f),
+            fontSize = 15.sp, lineHeight = 22.sp,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!expanded) long = it.hasVisualOverflow },
+        )
+        if (long) {
+            Box(Modifier.height(44.dp).clickable(role = Role.Button) { expanded = !expanded }, contentAlignment = Alignment.CenterStart) {
+                Text(if (expanded) "Show less" else "Show more", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Text(
+            "Note from Genius",
+            color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp,
+            modifier = Modifier
+                .padding(top = if (long) 0.dp else 8.dp)
+                // Only ever a genius.com page, and a phone with no browser shouldn't crash over it.
+                .clickable(enabled = note.url.startsWith("https://genius.com/")) { runCatching { uri.openUri(note.url) } },
+        )
     }
 }
 
 /** The current line: dim text with a bright copy revealed left to right, line by wrapped line. */
 @Composable
-private fun FillingLine(text: String, fill: Float) {
+private fun FillingLine(text: String, number: Int?, fill: Float) {
     var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     Box {
-        Text(text, style = LineStyle, color = Color.White.copy(alpha = 0.42f))
+        Text(numbered(text, number, 0.75f), style = LineStyle, color = Color.White.copy(alpha = 0.42f))
+        // The number takes part in the layout, so both copies wrap alike, but the
+        // reveal below is counted over the words alone.
         Text(
-            text,
+            numbered(text, number, 0.75f),
             style = LineStyle,
             color = Color.White,
             onTextLayout = { layout = it },
