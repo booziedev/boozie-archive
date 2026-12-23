@@ -413,6 +413,10 @@ saved server's origin, and anything else opens in the default browser. It closes
 `.github/workflows/windows.yml`: tests, a release build, a smoke test against a stand-in server, and a
 pre-release with the portable `.exe`. Site changes reach it without a new build.
 
+Both apps are signed with one key, made by the owner and held in the `BOOZIE_KEYSTORE_*` repository secrets. For
+Android it is what lets an update install over the last one, so losing it means everybody reinstalls. On Windows
+it is only a mark of origin: the key is self-made, so SmartScreen still warns about an unknown publisher.
+
 ## 15. Remote control between a member's devices
 
 `lib/devices.ts` + `routes/devices.ts` (migration `022_user_devices`). Each signed-in client (site, Windows
