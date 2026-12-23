@@ -131,6 +131,21 @@ data class LyricNote(
 @Serializable
 data class SongRelation(val kind: String = "", val title: String = "", val artist: String = "")
 
+/**
+ * Kind of relation to its label, in printing order. Out here and not in a
+ * companion of [LinerNotes]: the serialiser lives on that companion, and a
+ * private one makes every decode fail at runtime, though it compiles.
+ */
+private val RELATION_LABELS = listOf(
+    "samples" to "Samples",
+    "interpolates" to "Interpolates",
+    "sampledIn" to "Sampled in",
+    "coverOf" to "Cover of",
+    "coveredBy" to "Covered by",
+    "remixOf" to "Remix of",
+    "remixedBy" to "Remixed by",
+)
+
 @Serializable
 data class LinerNotes(
     val notes: List<LyricNote> = emptyList(),
@@ -165,18 +180,6 @@ data class LinerNotes(
             else -> null
         }
     }.joinToString(", ")
-
-    private companion object {
-        val RELATION_LABELS = listOf(
-            "samples" to "Samples",
-            "interpolates" to "Interpolates",
-            "sampledIn" to "Sampled in",
-            "coverOf" to "Cover of",
-            "coveredBy" to "Covered by",
-            "remixOf" to "Remix of",
-            "remixedBy" to "Remixed by",
-        )
-    }
 }
 
 @Serializable

@@ -1,5 +1,6 @@
 package dev.boozie.archive.data
 
+import android.util.Log
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -77,7 +78,8 @@ object Api {
     /**
      * Liner notes as they come in. The first look at a song can be answered
      * before every source has been, so this asks again, for up to half a minute.
-     * A failure, or an archive without the feature, just ends it.
+     * A failure, or an archive without the feature, just ends it, but says so in
+     * the log: from the screen it looks the same as a song without notes.
      */
     fun linerNotesFlow(trackId: String): Flow<LinerNotes> = flow {
         for (attempt in 1..10) {
@@ -86,7 +88,7 @@ object Api {
             if (!answer.pending) break
             delay(3_000)
         }
-    }.catch { }
+    }.catch { Log.w("LinerNotes", "No liner notes for $trackId", it) }
 
     // ---------------------------------------------------------------- history
     suspend fun recentPlays(limit: Int = 20): List<PlayRecord> =
