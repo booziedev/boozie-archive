@@ -6,6 +6,11 @@ on:
     paths:
       - 'desktop/**'
       - '.github/workflows/windows.yml'
+  # Everything but the release, so a change is tried before it is merged.
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/windows.yml'
   workflow_dispatch:
 
 permissions:
@@ -42,6 +47,38 @@ jobs:
 
       - name: Build
         run: cargo build --release
+
+      # The same key and secrets as the Android app (see android.yml), so there
+      # is one thing to back up. It is self-made, so Windows still calls the
+      # publisher unknown on first run. What it proves is that two builds came
+      # from the same place.
+      - name: Sign
+        shell: pwsh
+        env:
+          KEYSTORE_B64: ${{ secrets.BOOZIE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.BOOZIE_KEYSTORE_PASSWORD }}
+        run: |
+          if (-not $env:KEYSTORE_B64) {
+            Write-Output "::warning::No BOOZIE_KEYSTORE_BASE64 secret, so the Windows app is not signed."
+            exit 0
+          }
+          $exe = "target/release/boozie-archive-desktop.exe"
+          $pfx = Join-Path $env:RUNNER_TEMP "boozie.pfx"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) { Write-Error "signtool.exe is not on this runner"; exit 1 }
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:KEYSTORE_B64.Trim()))
+            & $signtool.FullName sign /fd SHA256 /d "Boozie Archive" /f $pfx /p $env:KEYSTORE_PASSWORD $exe
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          } finally {
+            Remove-Item $pfx -ErrorAction SilentlyContinue
+          }
+          $signature = Get-AuthenticodeSignature $exe
+          if (-not $signature.SignerCertificate -or $signature.Status -in 'NotSigned', 'HashMismatch') {
+            Write-Error "The signature did not take: $($signature.Status)"; exit 1
+          }
+          Write-Output "Signed by $($signature.SignerCertificate.Subject), $($signature.SignerCertificate.GetCertHashString('SHA256'))"
 
       - name: Smoke test
         shell: pwsh
@@ -99,6 +136,7 @@ jobs:
           path: desktop/src-tauri/out/*.exe
 
       - name: Release
+        if: github.event_name != 'pull_request'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
